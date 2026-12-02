@@ -562,7 +562,8 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
       <div><label>Personnes touchées par affiche</label><input name="aff" type="number" min="1" max="1000" required value="${mapAff}"></div>
       <div><label>Effacement complet au bout de (jours)</label><input name="fade" type="number" min="1" max="365" required value="${mapFade}"></div>
       <div><label>Rouge à partir de (personnes touchées par hectare)</label><input name="red" type="number" min="1" max="100000" required value="${mapRed}"></div>
-      <div><label>Taille des ronds selon le nombre</label><select name="root">${[[2,"Racine carrée (grandit vite)"],[3,"Racine cubique"],[4,"Racine quatrième (grandit lentement)"]].map(([k,l])=>`<option value="${k}" ${k===mapRoot?"selected":""}>${l}</option>`).join("")}</select></div>
+      <div><label>Taille des ronds selon le nombre</label><select name="root">${[[2,"Racine carrée (grandit vite)"],[3,"Racine cubique"],[4,"Racine quatrième"],[0,"Logarithme (grandit très lentement)"]].map(([k,l])=>`<option value="${k}" ${k===mapRoot?"selected":""}>${l}</option>`).join("")}</select></div>
+      <div><label>Échelle des couleurs</label><select name="log"><option value="1" ${mapLog?"selected":""}>Logarithmique (du bleu à 1/100 du seuil au rouge au seuil)</option><option value="0" ${mapLog?"":"selected"}>Linéaire (proportionnelle à la densité)</option></select></div>
       <div><label>Rayon d'un rond de 100 personnes (mètres)</label><input name="r100" type="number" min="20" max="2000" required value="${mapR100}"></div></div>
     <p class="hint">Chaque déclaration est un rond, un peu plus grand quand elle a touché plus de monde, qui rétrécit chaque jour jusqu'à disparaître. La couleur montre la densité de personnes touchées : chaque rond est plus dense au centre, et les densités des ronds qui se recouvrent s'additionnent.</p>
     <div class="row" style="margin-top:10px"><button class="primary" type="submit">Enregistrer</button></div></form></div>
@@ -663,9 +664,9 @@ V.kit=()=>{
 // mapRoot-ième du poids (un rond de 100 personnes a un rayon de mapR100 mètres) : un gros nombre ne fait pas un rond géant.
 // Le poids est réparti dans le rond, plus dense au centre (densité ∝ 1 − (distance / rayon)²). Les densités des ronds
 // qui se recouvrent s'additionnent ; la couleur va du bleu au rouge, rouge à partir de mapRed personnes par hectare.
-let mapAff=10, mapFade=21, mapRed=40, mapR100=180, mapRoot=3;
+let mapAff=10, mapFade=21, mapRed=80, mapR100=180, mapRoot=0, mapLog=false; // mapRoot 0 = taille logarithmique ; mapLog : couleurs en échelle log
 const weightOf=x=>peopleOf(x)*fadeOf(x);
-const radiusOf=x=>mapR100*Math.pow(weightOf(x)/100,1/mapRoot); // en mètres
+const radiusOf=x=>{const w=weightOf(x);return mapRoot?mapR100*Math.pow(w/100,1/mapRoot):mapR100*Math.max(.15,1+.5*Math.log10(Math.max(w,1e-3)/100));}; // en mètres
 const DROP_TYPES=["Tractage","Affichage"];
 const unitOf=t=>t==="Affichage"?["affiche","affiches posées"]:["tract","tracts distribués"];
 const peopleOf=x=>x.type==="Affichage"?x.n*mapAff:x.n;
@@ -719,7 +720,7 @@ V.map=()=>{
     <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mdots" ${mapDots?"checked":""}> Détail des déclarations</label>
   </div>
   ${dt}
-  <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div><div class="maplegend small"><span>Peu</span><i></i><span>${mapRed}${NB}personnes/ha ou plus</span></div></div>
+  <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div><div class="maplegend small"><span>${mapLog?(mapRed/100).toLocaleString("fr-FR")+NB+"pers./ha":"Peu"}</span><i></i><span>${mapRed}${NB}personnes/ha ou plus${mapLog?" (échelle log)":""}</span></div></div>
   <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""} (sur ${mapFade}${NB}jours).</p>
   <h2>Dernières déclarations</h2>
   ${recent.length?`<table class="stack"><tr class="thead"><th>Date</th><th>Type</th><th>Nombre</th><th>Lieu</th><th>Par</th><th></th></tr>${recent.map(x=>`<tr><td data-label="Date">${esc(longDate(x.date))}</td><td data-label="Type">${typeEmoji(x.type)} ${esc(x.type)}</td><td data-label="Nombre">${x.n.toLocaleString("fr-FR")}${NB}${unitOf(x.type)[x.n>1?1:0].split(" ")[0]}</td><td data-label="Lieu"><a href="#" data-act="dropzoom" data-d="${x.id}">${esc(x.place||"Voir sur la carte")}</a> ${secTag(x.sector)}${x.action?`<div class="small muted">Action${NB}: ${actionLink(x)}</div>`:""}</td><td data-label="Par">${esc((userById(x.by)||{}).name||"")}</td><td>${canDelDrop(x)?`<button class="link small" data-act="dropdel" data-d="${x.id}">Supprimer</button>`:""}</td></tr>`).join("")}</table>`:`<p class="muted">Aucune déclaration ne correspond à ces filtres.</p>`}
@@ -738,8 +739,8 @@ function drawHeat(map,cv){
     const x0=Math.max(0,Math.floor(p.x-r)),x1=Math.min(W_-1,Math.ceil(p.x+r)),y0=Math.max(0,Math.floor(p.y-r)),y1=Math.min(H_-1,Math.ceil(p.y+r));
     for(let yy=y0;yy<=y1;yy++){const dy=yy-p.y;for(let xx=x0;xx<=x1;xx++){const dx=xx-p.x,q=(dx*dx+dy*dy)/r2;if(q<1)acc[yy*W_+xx]+=peak*(1-q);}}});
   const im=g.createImageData(W_,H_),px=im.data;
-  for(let i=0;i<acc.length;i++){const v=acc[i];if(v<=0)continue;const t=Math.min(1,v/mapRed),k=Math.round(t*255)*4,o=i*4;
-    px[o]=HEAT_PAL[k];px[o+1]=HEAT_PAL[k+1];px[o+2]=HEAT_PAL[k+2];px[o+3]=Math.round(255*Math.min(1,v/mapRed*8)*(.3+.5*t));}
+  for(let i=0;i<acc.length;i++){const v=acc[i];if(v<=0)continue;const t=mapLog?Math.min(1,Math.max(0,Math.log10(v*100/mapRed)/2)):Math.min(1,v/mapRed),k=Math.round(t*255)*4,o=i*4;
+    px[o]=HEAT_PAL[k];px[o+1]=HEAT_PAL[k+1];px[o+2]=HEAT_PAL[k+2];px[o+3]=Math.round(255*Math.min(1,mapLog?v/mapRed*40:v/mapRed*8)*(.3+.5*t));}
   g.putImageData(im,0,0);
 }
 function initMap(){
@@ -849,7 +850,7 @@ function render(){
     if(!id){toast("Référent retiré");render();return;}const to=userById(id);
     if(to.id!==me.id){sendMail(to,"Vous êtes référent : "+x.n,"Bonjour "+to.name+",\n\n"+me.name+" vous a nommé(e) référent de "+x.n+" ("+x.s+").\n\nVotre numéro de téléphone n'est pas affiché sur la fiche. Pour le rendre visible des membres validés, ouvrez la fiche et cochez la case prévue :\n"+SITE+"/index.php?p=etablissement&id="+x.id+"\n\nSi vous ne souhaitez pas être référent, vous pouvez vous retirer depuis cette même page.");toast(to.name+" est référent et en est prévenu(e) par e-mail");}
     else toast("Vous êtes maintenant référent de "+x.n);render();});
-  on("mapsetf",v=>{const n=(x,lo,hi)=>Math.min(hi,Math.max(lo,Math.round(Number(x))||lo));mapAff=n(v.aff,1,1000);mapFade=n(v.fade,1,365);mapRed=n(v.red,1,100000);mapRoot=[2,3,4].includes(Number(v.root))?Number(v.root):3;mapR100=n(v.r100,20,2000);toast("Réglages de la carte enregistrés");render();});
+  on("mapsetf",v=>{const n=(x,lo,hi)=>Math.min(hi,Math.max(lo,Math.round(Number(x))||lo));mapAff=n(v.aff,1,1000);mapFade=n(v.fade,1,365);mapRed=n(v.red,1,100000);mapRoot=[0,2,3,4].includes(Number(v.root))?Number(v.root):3;mapLog=v.log!=="0";mapR100=n(v.r100,20,2000);toast("Réglages de la carte enregistrés");render();});
   on("vocf",v=>{const t=x=>(x||"").trim().slice(0,40);voc={school:t(v.school),schools:t(v.schools),sector:t(v.sector),sectors:t(v.sectors),school_fem:!!v.school_fem,sector_fem:!!v.sector_fem};toast("Vocabulaire enregistré");render();});
   on("namef",v=>{siteName=(v.n||"").trim()||"Actions militantes";applyBrand();toast("Nom du site enregistré");render();});
   const lf=document.getElementById("logofile"); if(lf) lf.onchange=()=>{const f=lf.files[0]; if(!f) return;
