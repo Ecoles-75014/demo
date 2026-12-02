@@ -22,7 +22,7 @@ La démo sert à **montrer le site** et à **tester ses écrans** sans rien inst
 
 ## 1. Essayer la démo
 
-Ouvrez le fichier `site-mobilisation/index.html` dans un navigateur (double-clic sur le fichier une fois le dépôt téléchargé), ou passez par la version en ligne si elle est publiée (voir [Mise en ligne](#mise-en-ligne)).
+Ouvrez le fichier `site-mobilisation/index.html` dans un navigateur (double-clic sur le fichier une fois le dépôt téléchargé), ou passez par la version en ligne : https://ecoles-75014.github.io/demo/site-mobilisation/
 
 Sur la page d'accueil, des boutons permettent d'entrer directement avec un compte fictif :
 
@@ -180,7 +180,7 @@ python3 -m http.server 8000
 
 ### Mise en ligne
 
-Le dépôt est public et GitHub Pages y est activé. Avec la configuration habituelle (branche `main`, dossier racine), la démo est accessible à l'adresse :
+La démo est publiée avec GitHub Pages (branche `main`) à l'adresse :
 
 https://ecoles-75014.github.io/demo/site-mobilisation/
 
