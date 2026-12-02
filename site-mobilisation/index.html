@@ -117,7 +117,7 @@
   #map.picking{cursor:crosshair}
   #map .heat{pointer-events:none}
   .maplegend{display:flex;align-items:center;gap:8px;color:var(--muted);margin-top:6px}
-  .maplegend i{display:block;height:8px;width:140px;border-radius:99px;background:linear-gradient(90deg,#b98cff55,#9aa8ff,#62d6d0,#ffd45c,#ff9a8a,#ff6fb0)}
+  .maplegend i{display:block;height:8px;width:140px;border-radius:99px;background:linear-gradient(90deg,#b98cff55,#8fa6ff,#4fd1c5,#9be15d,#ffd43b,#ff8c2a,#e8201f)}
   .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card);color:var(--ink)}
   .leaflet-container{font:inherit}
   .watermark{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden;display:flex;align-items:center;justify-content:center}
@@ -556,6 +556,13 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
       <p class="hint">Aperçu${NB}: ${va(k,"le")}, ${va(k,"un")}, ${va(k,"du")}, ${va(k,"ce")}, ${va(k,"tous")}.</p></fieldset>`).join("")}
       <button class="primary" type="submit">Enregistrer</button></form>
     <p class="hint">Laissez vide pour revenir à «${NB}établissement${NB}» et «${NB}secteur${NB}». Les adresses des pages ne changent pas.</p></div>
+  <div class="card"><h2>Carte des tractages et affichages</h2>
+    <form id="mapsetf"><div class="grid2">
+      <div><label>Personnes touchées par affiche</label><input name="aff" type="number" min="1" max="1000" required value="${mapAff}"></div>
+      <div><label>Effacement complet au bout de (jours)</label><input name="fade" type="number" min="1" max="365" required value="${mapFade}"></div>
+      <div><label>Rouge à partir de (personnes)</label><input name="red" type="number" min="10" max="100000" required value="${mapRed}"></div></div>
+    <p class="hint">Le poids d'une déclaration (personnes touchées) baisse chaque jour jusqu'à 0. Les poids des déclarations proches s'additionnent : la couleur vire au rouge quand le total atteint le seuil.</p>
+    <div class="row" style="margin-top:10px"><button class="primary" type="submit">Enregistrer</button></div></form></div>
   <div class="card"><h2>Liens d'invitation</h2>
     <div class="alert"><strong>Attention.</strong> Toute personne qui ouvre un lien d'invitation obtient un compte validé, sans contrôle d'un responsable. Ne le partagez que dans le groupe WhatsApp ${va("sector","du")}, jamais sur un tract, une affiche ou un réseau social. S'il circule au-delà, réinitialisez-le&nbsp;: l'ancien lien cesse aussitôt de fonctionner, et les comptes déjà créés restent actifs (vous pouvez leur retirer l'accès dans Modération).</div>
     ${SECTORS.map(s=>{const iv=invites[s];return `<div style="margin:14px 0"><div class="row" style="margin-bottom:6px">${secTag(s)}<span class="small muted">Créé le ${esc(longDate(iv.since))} · ${iv.used}${NB}compte${iv.used>1?"s":""} créé${iv.used>1?"s":""} avec ce lien</span></div>
@@ -648,12 +655,14 @@ V.kit=()=>{
     <div class="row" style="margin-top:auto"><button class="primary" data-act="kitdl" data-k="${d.id}">Télécharger</button>${isMod()?`<button class="link" data-act="kitdel" data-k="${d.id}">Supprimer</button>`:""}</div></div>`).join("")}</div>`:`<p class="muted">Aucun document pour ${va("sector","ce")} pour le moment.</p>`}`;
 };
 // ---------- carte des tractages et affichages ----------
-// Chaque déclaration : un point sur la carte, d'autant plus gros que le nombre de personnes touchées est grand
-// (tracts distribués ; une affiche compte pour AFFICHE_PERS personnes), et qui s'efface avec l'ancienneté.
-const AFFICHE_PERS=10;
+// Chaque déclaration pèse le nombre de personnes touchées (tracts distribués ; une affiche compte pour mapAff personnes).
+// Ce poids baisse régulièrement jusqu'à 0 au bout de mapFade jours. Les poids des déclarations proches s'additionnent :
+// la couleur va du violet au rouge, rouge à partir de mapRed personnes. Les trois valeurs se règlent dans Paramètres.
+let mapAff=10, mapFade=21, mapRed=600;
+const HEAT_R=200; // rayon d'influence d'une déclaration, en mètres
 const DROP_TYPES=["Tractage","Affichage"];
 const unitOf=t=>t==="Affichage"?["affiche","affiches posées"]:["tract","tracts distribués"];
-const peopleOf=x=>x.type==="Affichage"?x.n*AFFICHE_PERS:x.n;
+const peopleOf=x=>x.type==="Affichage"?x.n*mapAff:x.n;
 let drops=(()=>{
   // Données fictives autour de Paris 14e, sur les 80 derniers jours.
   const SPOTS=[[48.8282,2.3266,"Sortie du métro, carrefour principal","Sud"],[48.8339,2.3324,"Place de la gare RER","Nord"],[48.8403,2.3253,"Marché du boulevard","Nord"],
@@ -665,14 +674,14 @@ let drops=(()=>{
   const by=[2,3,4,5,1], out=[];
   SPOTS.forEach(([la,ln,place,sec],k)=>{const n=1+Math.floor(rnd()*4);
     for(let i=0;i<n;i++){const t=rnd()<.7?"Tractage":"Affichage";
-      out.push({id:out.length+1,type:t,lat:la+(rnd()-.5)*.003,lng:ln+(rnd()-.5)*.004,date:addDays(-Math.floor(rnd()*(k<5?20:80))),
+      out.push({id:out.length+1,type:t,lat:la+(rnd()-.5)*.003,lng:ln+(rnd()-.5)*.004,date:addDays(-Math.floor(rnd()*(k<5?10:30))),
         n:t==="Tractage"?50+Math.round(rnd()*35)*10:5+Math.round(rnd()*25),place,sector:sec,by:by[(k+i)%by.length],note:""});}});
   out.push({id:out.length+1,type:"Tractage",lat:48.8341,lng:2.3183,date:addDays(-3),n:320,place:"Devant l'école du Moulin",sector:"Sud",by:2,note:"",action:6});
   out.push({id:out.length+1,type:"Affichage",lat:48.8366,lng:2.3352,date:addDays(-6),n:18,place:"Rue du Parc",sector:"Nord",by:3,note:"",action:7});
   return out;})();
-let mapLink=null, mapType="", mapSector="", mapFade=30, mapView=null, mapPick=null, mapDeclare=false, mapDots=true, mapObj=null;
+let mapLink=null, mapType="", mapSector="", mapView=null, mapPick=null, mapDeclare=false, mapDots=true, mapObj=null;
 const ageOf=x=>Math.round((d(addDays(0))-d(x.date))/864e5);
-const fadeOf=x=>{const a=ageOf(x);return a<0||a>=mapFade?0:Math.pow(1-a/mapFade,1.5);};
+const fadeOf=x=>{const a=ageOf(x);return a<0||a>=mapFade?0:1-a/mapFade;};
 const mapRows=()=>drops.filter(x=>(!mapType||x.type===mapType)&&(!mapSector||x.sector===mapSector)&&fadeOf(x)>0);
 const isDropType=t=>DROP_TYPES.includes(t);
 const bilanActions=()=>actions.filter(a=>isDropType(a.type)&&a.status!=="cancelled"&&a.date<=addDays(0)&&a.date>=addDays(-90)).sort((a,b)=>b.date.localeCompare(a.date));
@@ -697,35 +706,34 @@ V.map=()=>{
       <div class="row" style="margin-top:12px"><button class="primary" type="submit">Enregistrer</button><button type="button" data-act="dropcancel">Annuler</button></div>
     </form>`:`<div class="row" style="margin:10px 0"><button class="primary" data-act="dropnew">Déclarer un tractage ou un affichage</button></div>`;
   return `<h1>Carte des tractages et affichages</h1>
-  <p class="muted">Plus un point est gros, plus il a touché de monde. Il pâlit avec le temps puis disparaît.</p>
+  <p class="muted">Chaque déclaration pèse le nombre de personnes touchées. Ce poids baisse avec le temps jusqu'à disparaître au bout de ${mapFade}${NB}jours. Là où les déclarations s'accumulent, la couleur vire au rouge.</p>
   <div class="filters">
     <label class="small">Type${NB}: ${sel("mtype",DROP_TYPES,mapType,"Tous")}</label>
     <label class="small">${vc("sector")}${NB}: ${sel("msec",SECTORS,mapSector,"Tous")}</label>
-    <label class="small">S'efface en${NB}: ${sel("mfade",[[7,"1 semaine"],[30,"1 mois"],[90,"3 mois"]],mapFade)}</label>
     <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mdots" ${mapDots?"checked":""}> Détail des déclarations</label>
   </div>
   ${dt}
-  <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div><div class="maplegend small"><span>Ancien</span><i></i><span>Récent / beaucoup de monde</span></div></div>
-  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""} (sur ${mapFade===7?"7${NB}jours":mapFade+NB+"jours"}).</p>
+  <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div><div class="maplegend small"><span>Peu</span><i></i><span>${mapRed.toLocaleString("fr-FR")}${NB}personnes ou plus</span></div></div>
+  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""} (sur ${mapFade}${NB}jours).</p>
   <h2>Dernières déclarations</h2>
   ${recent.length?`<table class="stack"><tr class="thead"><th>Date</th><th>Type</th><th>Nombre</th><th>Lieu</th><th>Par</th><th></th></tr>${recent.map(x=>`<tr><td data-label="Date">${esc(longDate(x.date))}</td><td data-label="Type">${typeEmoji(x.type)} ${esc(x.type)}</td><td data-label="Nombre">${x.n.toLocaleString("fr-FR")}${NB}${unitOf(x.type)[x.n>1?1:0].split(" ")[0]}</td><td data-label="Lieu"><a href="#" data-act="dropzoom" data-d="${x.id}">${esc(x.place||"Voir sur la carte")}</a> ${secTag(x.sector)}${x.action?`<div class="small muted">Action${NB}: ${actionLink(x)}</div>`:""}</td><td data-label="Par">${esc((userById(x.by)||{}).name||"")}</td><td>${canDelDrop(x)?`<button class="link small" data-act="dropdel" data-d="${x.id}">Supprimer</button>`:""}</td></tr>`).join("")}</table>`:`<p class="muted">Aucune déclaration ne correspond à ces filtres.</p>`}
-  <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap, © CARTO. Une affiche compte pour ${AFFICHE_PERS}${NB}personnes touchées dans la taille des points.</p>`;
+  <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap, © CARTO. Une affiche compte pour ${mapAff}${NB}personnes touchées.${isAdmin()?` <a href="#" data-go="settings">Régler la carte</a>`:""}</p>`;
 };
-// Calque « carte de chaleur » : chaque déclaration est une tache dont le rayon (en mètres) dépend du nombre de personnes
-// touchées et l'intensité de l'ancienneté ; les taches qui se recouvrent s'additionnent puis sont colorées.
+// Calque « carte de chaleur » : autour de chaque déclaration, son poids (personnes touchées × fraîcheur) se répand
+// sur HEAT_R mètres en diminuant ; les poids qui se recouvrent s'additionnent, puis la somme est colorée (rouge = mapRed).
 const HEAT_PAL=(()=>{const c=document.createElement("canvas");c.width=256;c.height=1;const g=c.getContext("2d"),gr=g.createLinearGradient(0,0,256,0);
-  [[0,"#b98cff"],[.3,"#9aa8ff"],[.5,"#62d6d0"],[.7,"#ffd45c"],[.88,"#ff9a8a"],[1,"#ff6fb0"]].forEach(([o,col])=>gr.addColorStop(o,col));g.fillStyle=gr;g.fillRect(0,0,256,1);return g.getImageData(0,0,256,1).data;})();
+  [[0,"#b98cff"],[.18,"#8fa6ff"],[.36,"#4fd1c5"],[.54,"#9be15d"],[.7,"#ffd43b"],[.85,"#ff8c2a"],[1,"#e8201f"]].forEach(([o,col])=>gr.addColorStop(o,col));g.fillStyle=gr;g.fillRect(0,0,256,1);return g.getImageData(0,0,256,1).data;})();
 function drawHeat(map,cv){
   const s=map.getSize();cv.width=s.x;cv.height=s.y;L.DomUtil.setPosition(cv,map.containerPointToLayerPoint([0,0]));
-  const g=cv.getContext("2d"),z=map.getZoom();
-  mapRows().forEach(x=>{const w=fadeOf(x),p=map.latLngToContainerPoint([x.lat,x.lng]);
-    const mpp=40075016.686*Math.cos(x.lat*Math.PI/180)/Math.pow(2,z+8), r=Math.max(10,(40+16*Math.sqrt(peopleOf(x)))/mpp);
-    if(p.x<-r||p.y<-r||p.x>s.x+r||p.y>s.y+r) return;
-    const gr=g.createRadialGradient(p.x,p.y,0,p.x,p.y,r);gr.addColorStop(0,"rgba(0,0,0,"+(.75*w).toFixed(3)+")");gr.addColorStop(.55,"rgba(0,0,0,"+(.5*w).toFixed(3)+")");gr.addColorStop(1,"rgba(0,0,0,0)");
-    g.fillStyle=gr;g.fillRect(p.x-r,p.y-r,2*r,2*r);});
   if(!s.x||!s.y) return;
-  const im=g.getImageData(0,0,s.x,s.y),px=im.data;
-  for(let i=0;i<px.length;i+=4){const a=px[i+3];if(!a)continue;const k=a*4;px[i]=HEAT_PAL[k];px[i+1]=HEAT_PAL[k+1];px[i+2]=HEAT_PAL[k+2];px[i+3]=Math.min(210,40+a);}
+  const g=cv.getContext("2d"),z=map.getZoom(),W_=s.x,H_=s.y,acc=new Float32Array(W_*H_);
+  mapRows().forEach(x=>{const w=peopleOf(x)*fadeOf(x),p=map.latLngToContainerPoint([x.lat,x.lng]);if(w<=0)return;
+    const mpp=40075016.686*Math.cos(x.lat*Math.PI/180)/Math.pow(2,z+8), r=Math.max(14,HEAT_R/mpp), r2=r*r;
+    const x0=Math.max(0,Math.floor(p.x-r)),x1=Math.min(W_-1,Math.ceil(p.x+r)),y0=Math.max(0,Math.floor(p.y-r)),y1=Math.min(H_-1,Math.ceil(p.y+r));
+    for(let yy=y0;yy<=y1;yy++){const dy=yy-p.y;for(let xx=x0;xx<=x1;xx++){const dx=xx-p.x,q=(dx*dx+dy*dy)/r2;if(q<1){const k=1-q;acc[yy*W_+xx]+=w*k*k;}}}});
+  const im=g.createImageData(W_,H_),px=im.data;
+  for(let i=0;i<acc.length;i++){const v=acc[i];if(v<=0)continue;const t=Math.min(1,v/mapRed),k=Math.round(t*255)*4,o=i*4;
+    px[o]=HEAT_PAL[k];px[o+1]=HEAT_PAL[k+1];px[o+2]=HEAT_PAL[k+2];px[o+3]=Math.round(255*Math.min(.78,Math.sqrt(t)*1.6));}
   g.putImageData(im,0,0);
 }
 function initMap(){
@@ -760,7 +768,7 @@ function initMap(){
     mapView={c:L.latLng(mapPick.lat,mapPick.lng),z:Math.max(map.getZoom(),15)};mapPick=null;mapDeclare=false;mapLink=null;
     if(fadeOf(drops[drops.length-1])===0) toast("Déclaration enregistrée (trop ancienne pour la période affichée)"); else toast("Déclaration enregistrée");render();};
   const bind=(id,fn)=>{const x=document.getElementById(id);if(x)x.onchange=()=>{fn(x);render();};};
-  bind("mtype",x=>mapType=x.value);bind("msec",x=>mapSector=x.value);bind("mfade",x=>mapFade=Number(x.value));bind("mdots",x=>mapDots=x.checked);
+  bind("mtype",x=>mapType=x.value);bind("msec",x=>mapSector=x.value);bind("mdots",x=>mapDots=x.checked);
 }
 
 V.privacy=()=>`<p><a href="#" data-go="${isMember()?"list":"login"}">← Retour</a></p><div class="card"><h1>Confidentialité et mentions légales</h1>
@@ -835,6 +843,7 @@ function render(){
     if(!id){toast("Référent retiré");render();return;}const to=userById(id);
     if(to.id!==me.id){sendMail(to,"Vous êtes référent : "+x.n,"Bonjour "+to.name+",\n\n"+me.name+" vous a nommé(e) référent de "+x.n+" ("+x.s+").\n\nVotre numéro de téléphone n'est pas affiché sur la fiche. Pour le rendre visible des membres validés, ouvrez la fiche et cochez la case prévue :\n"+SITE+"/index.php?p=etablissement&id="+x.id+"\n\nSi vous ne souhaitez pas être référent, vous pouvez vous retirer depuis cette même page.");toast(to.name+" est référent et en est prévenu(e) par e-mail");}
     else toast("Vous êtes maintenant référent de "+x.n);render();});
+  on("mapsetf",v=>{const n=(x,lo,hi)=>Math.min(hi,Math.max(lo,Math.round(Number(x))||lo));mapAff=n(v.aff,1,1000);mapFade=n(v.fade,1,365);mapRed=n(v.red,10,100000);toast("Réglages de la carte enregistrés");render();});
   on("vocf",v=>{const t=x=>(x||"").trim().slice(0,40);voc={school:t(v.school),schools:t(v.schools),sector:t(v.sector),sectors:t(v.sectors),school_fem:!!v.school_fem,sector_fem:!!v.sector_fem};toast("Vocabulaire enregistré");render();});
   on("namef",v=>{siteName=(v.n||"").trim()||"Actions militantes";applyBrand();toast("Nom du site enregistré");render();});
   const lf=document.getElementById("logofile"); if(lf) lf.onchange=()=>{const f=lf.files[0]; if(!f) return;
