@@ -290,7 +290,7 @@ function header(){
   const nav=document.getElementById("nav"), who=document.getElementById("who");
   if(!isMember()) nav.innerHTML="";
   else {
-    const items=[["list","Actions"],["map","Carte"],["kit","Kit de mobilisation"],["schools",vc("schools")],["new","Proposer une action"],["mine","Mes actions"],["account","Mon compte"]];
+    const items=[["list","Actions"],["map","Suivi de la mobilisation"],["kit","Kit de mobilisation"],["schools",vc("schools")],["new","Proposer une action"],["mine","Mes actions"],["account","Mon compte"]];
     if(isMod()) items.push(["admin","Modération"]);
     if(isAdmin()) items.push(["settings","Paramètres"]);
     nav.innerHTML=items.map(([k,l])=>`<a href="#" data-go="${k}" class="${view===k||((view==="detail"||view==="past")&&k==="list")||(view==="edit"&&k==="new")||(view==="school"&&k==="schools")?"on":""}">${l}</a>`).join("");
@@ -559,7 +559,7 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
       <p class="hint">Aperçu${NB}: ${va(k,"le")}, ${va(k,"un")}, ${va(k,"du")}, ${va(k,"ce")}, ${va(k,"tous")}.</p></fieldset>`).join("")}
       <button class="primary" type="submit">Enregistrer</button></form>
     <p class="hint">Laissez vide pour revenir à «${NB}établissement${NB}» et «${NB}secteur${NB}». Les adresses des pages ne changent pas.</p></div>
-  <div class="card"><h2>Carte des tractages et affichages</h2>
+  <div class="card"><h2>Suivi de la mobilisation (carte)</h2>
     <form id="mapsetf"><div class="grid2">
       <div><label>Personnes touchées par affiche</label><input name="aff" type="number" min="1" max="1000" required value="${mapAff}"></div>
       <div><label>Effacement complet au bout de (jours)</label><input name="fade" type="number" min="1" max="365" required value="${mapFade}"></div>
@@ -716,7 +716,7 @@ V.map=()=>{
       <label>Lieu (facultatif)</label><input name="place" id="dropplace" maxlength="120" placeholder="Sortie du métro, marché…" value="${esc(lk?lk.place:"")}">
       <div class="row" style="margin-top:12px"><button class="primary" type="submit">Enregistrer</button><button type="button" data-act="dropcancel">Annuler</button></div>
     </form>`:`<div class="row" style="margin:10px 0"><button class="primary" data-act="dropnew">Déclarer un tractage ou un affichage</button></div>`;
-  return `<h1>Carte des tractages et affichages</h1>
+  return `<h1>Suivi de la mobilisation</h1>
   <p class="muted">Chaque rond représente une action ; il rétrécit et pâlit avec le temps, puis disparaît au bout de ${mapFade}${NB}jours. La couleur montre la densité de personnes touchées : rouge là où elle dépasse ${mapRed}${NB}personnes par hectare.</p>
   <div class="filters">
     <label class="small">Type${NB}: ${sel("mtype",DROP_TYPES,mapType,"Tous")}</label>
