@@ -115,6 +115,8 @@
   .mapbox{position:relative;z-index:0;margin:4px 0 12px}
   #map{height:min(65vh,560px);min-height:340px;border-radius:var(--radius);border:1px solid var(--line);background:#eef0f2}
   #map.picking{cursor:crosshair}
+  .georesults{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:6px}
+  .georesults button{text-align:left;font-weight:400}
   #map .heat{pointer-events:none}
   #map .leaflet-tile-pane{filter:grayscale(.9) brightness(1.04) contrast(.92)}
   .maplegend{display:flex;align-items:center;gap:8px;color:var(--muted);margin-top:6px}
@@ -700,7 +702,9 @@ V.map=()=>{
   const lk=mapLink&&actions.find(a=>a.id===mapLink);
   const dt=mapDeclare?`<form id="dropf" class="card" style="background:var(--bg)">
       <h2 style="margin-top:0">Déclarer un tractage ou un affichage</h2>
-      <p class="small ${mapPick?"muted":""}" id="pickhint" style="margin:0">${mapPick?"✓ Emplacement choisi. Touchez la carte pour le déplacer.":"<strong>Touchez la carte à l'endroit de l'action</strong>, ou utilisez votre position."} <button type="button" class="link" data-act="geoloc">📍 Ma position</button></p>
+      <p class="small ${mapPick?"muted":""}" id="pickhint" style="margin:0">${mapPick?"✓ Emplacement choisi. Touchez la carte pour le déplacer.":"<strong>Touchez la carte à l'endroit de l'action</strong>, saisissez une adresse, ou utilisez votre position."} <button type="button" class="link" data-act="geoloc">📍 Ma position</button></p>
+      <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="geoq" type="search" placeholder="Adresse : 12 rue Daguerre, Paris" autocomplete="street-address" style="flex:1;min-width:0"><button type="button" data-act="geosearch">Chercher</button></div>
+      <div id="georesults"></div>
       <label>Action concernée</label><select name="action" id="dropact"><option value="">Aucune : action non prévue sur le site</option>${bilanActions().map(a=>`<option value="${a.id}" ${a.id===(lk&&lk.id)?"selected":""}>${esc(longDate(a.date)+" – "+a.title)}</option>`).join("")}</select>
       <p class="hint">Vous pouvez déclarer après coup un tractage ou un affichage, prévu sur le site ou non.</p>
       <div class="grid2">
@@ -724,7 +728,7 @@ V.map=()=>{
   <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""} (sur ${mapFade}${NB}jours).</p>
   <h2>Dernières déclarations</h2>
   ${recent.length?`<table class="stack"><tr class="thead"><th>Date</th><th>Type</th><th>Nombre</th><th>Lieu</th><th>Par</th><th></th></tr>${recent.map(x=>`<tr><td data-label="Date">${esc(longDate(x.date))}</td><td data-label="Type">${typeEmoji(x.type)} ${esc(x.type)}</td><td data-label="Nombre">${x.n.toLocaleString("fr-FR")}${NB}${unitOf(x.type)[x.n>1?1:0].split(" ")[0]}</td><td data-label="Lieu"><a href="#" data-act="dropzoom" data-d="${x.id}">${esc(x.place||"Voir sur la carte")}</a> ${secTag(x.sector)}${x.action?`<div class="small muted">Action${NB}: ${actionLink(x)}</div>`:""}</td><td data-label="Par">${esc((userById(x.by)||{}).name||"")}</td><td>${canDelDrop(x)?`<button class="link small" data-act="dropdel" data-d="${x.id}">Supprimer</button>`:""}</td></tr>`).join("")}</table>`:`<p class="muted">Aucune déclaration ne correspond à ces filtres.</p>`}
-  <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap. Une affiche compte pour ${mapAff}${NB}personnes touchées.${isAdmin()?` <a href="#" data-go="settings">Régler la carte</a>`:""}</p>`;
+  <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap. Recherche d'adresse${NB}: Géoplateforme (IGN), base adresse nationale. Une affiche compte pour ${mapAff}${NB}personnes touchées.${isAdmin()?` <a href="#" data-go="settings">Régler la carte</a>`:""}</p>`;
 };
 // Calque de chaleur : densité de personnes touchées (par hectare), additionnée sur les ronds qui se recouvrent.
 // Profil 1 − q (q = (d/r)²) : son intégrale sur le disque vaut πr²/2, d'où le facteur 2/(πr²).
@@ -743,6 +747,24 @@ function drawHeat(map,cv){
     px[o]=HEAT_PAL[k];px[o+1]=HEAT_PAL[k+1];px[o+2]=HEAT_PAL[k+2];px[o+3]=Math.round(255*Math.min(1,mapLog?v/mapRed*40:v/mapRed*8)*(.3+.5*t));}
   g.putImageData(im,0,0);
 }
+// Recherche d'adresse : service de géocodage public de l'État (Géoplateforme IGN, base adresse nationale), sans clé.
+// Seule l'adresse saisie est envoyée, avec le centre de la carte pour privilégier les résultats proches.
+const GEOCODER="https://data.geopf.fr/geocodage/search";
+let geoSeq=0;
+async function geoSearch(){
+  const q=(document.getElementById("geoq")||{}).value, box=document.getElementById("georesults"); if(!box) return;
+  if(!q||q.trim().length<3){box.innerHTML=`<p class="hint">Saisissez au moins 3${NB}caractères.</p>`;return;}
+  const c=mapObj?mapObj.getCenter():{lat:48.832,lng:2.326}, seq=++geoSeq;
+  box.innerHTML=`<p class="hint">Recherche…</p>`;
+  try{
+    const r=await fetch(GEOCODER+"?q="+encodeURIComponent(q.trim())+"&limit=5&lat="+c.lat.toFixed(4)+"&lon="+c.lng.toFixed(4));
+    if(!r.ok) throw new Error(r.status);
+    const fs=((await r.json()).features||[]).filter(f=>f.geometry&&f.geometry.coordinates);
+    if(seq!==geoSeq) return;
+    box.innerHTML=fs.length?`<div class="georesults">${fs.map(f=>{const [lng,lat]=f.geometry.coordinates,l=(f.properties||{}).label||q;
+      return `<button type="button" class="link" data-act="geopick" data-lat="${lat}" data-lng="${lng}" data-label="${esc(l)}">📍 ${esc(l)}</button>`;}).join("")}</div>`:`<p class="hint">Aucune adresse trouvée. Touchez plutôt la carte.</p>`;
+  }catch(e){if(seq===geoSeq) box.innerHTML=`<p class="hint">Recherche d'adresse indisponible. Touchez plutôt la carte.</p>`;}
+}
 function initMap(){
   const el=document.getElementById("map"); if(!el) return;
   if(typeof L==="undefined"){el.innerHTML=`<p class="muted" style="padding:20px">La carte n'a pas pu être chargée (connexion internet nécessaire).</p>`;return;}
@@ -759,13 +781,14 @@ function initMap(){
       .bindPopup(`<strong>${typeEmoji(x.type)} ${esc(x.type)}</strong><br>${esc(longDate(x.date))}${ageOf(x)?` (il y a ${ageOf(x)}${NB}j)`:" (aujourd'hui)"}<br>${x.n.toLocaleString("fr-FR")}${NB}${x.n>1?u[1]:u[0]+(x.type==="Affichage"?" posée":" distribué")}${x.place?"<br>📍 "+esc(x.place):""}${x.action?"<br>Action : "+actionLink(x):""}<br><span class="muted">Par ${esc((userById(x.by)||{}).name||"")}</span>${canDelDrop(x)?`<br><button class="link small" data-act="dropdel" data-d="${x.id}" style="padding:2px 0">Supprimer</button>`:""}`);});
   let pin=null;
   const setPick=ll=>{mapPick={lat:ll.lat,lng:ll.lng};if(pin)pin.setLatLng(ll);else pin=L.marker(ll).addTo(map);const h=document.getElementById("pickhint");if(h){h.classList.add("muted");h.firstChild.textContent="✓ Emplacement choisi. Touchez la carte pour le déplacer. ";}};
-  if(mapDeclare){if(mapPick)setPick(mapPick);map.on("click",e=>setPick(e.latlng));initMap.setPick=ll=>{setPick(ll);map.setView(ll,Math.max(map.getZoom(),16));};}
+  if(mapDeclare){if(mapPick)setPick(mapPick);map.on("click",e=>setPick(e.latlng));initMap.setPick=ll=>{setPick(ll);map.setView(ll,Math.max(map.getZoom(),16),{animate:false});};}
   const ty=document.getElementById("droptype"),nl=document.getElementById("dropnl");
   if(ty&&nl) ty.onchange=()=>{nl.textContent="Nombre "+(ty.value==="Affichage"?"d'affiches posées":"de tracts distribués");};
   const da=document.getElementById("dropact");
   if(da) da.onchange=()=>{const a=actions.find(y=>y.id===Number(da.value));if(!a)return;
     ty.value=a.type;ty.onchange();document.getElementById("dropdate").value=a.date;document.getElementById("dropplace").value=a.place;
     if(a.sector)document.getElementById("dropsec").value=a.sector;};
+  const gq=document.getElementById("geoq"); if(gq) gq.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();geoSearch();}};
   const f=document.getElementById("dropf");
   if(f) f.onsubmit=e=>{e.preventDefault();const v=Object.fromEntries(new FormData(f));
     if(!mapPick){toast("Touchez d'abord la carte à l'endroit de l'action");return;}
@@ -901,6 +924,9 @@ document.addEventListener("click",e=>{
   if(act==="dropnew"){mapDeclare=true;mapPick=null;mapLink=null;render();return;}
   if(act==="dropfor"){mapDeclare=true;mapPick=null;mapLink=aid;go("map");return;}
   if(act==="dropcancel"){mapDeclare=false;mapPick=null;mapLink=null;render();return;}
+  if(act==="geosearch"){geoSearch();return;}
+  if(act==="geopick"){const ll=L.latLng(Number(b.dataset.lat),Number(b.dataset.lng));if(initMap.setPick)initMap.setPick(ll);
+    const pl=document.getElementById("dropplace");if(pl&&!pl.value.trim())pl.value=b.dataset.label;document.getElementById("georesults").innerHTML="";return;}
   if(act==="geoloc"){if(!navigator.geolocation){toast("Position non disponible sur cet appareil");return;}
     navigator.geolocation.getCurrentPosition(p=>initMap.setPick&&initMap.setPick(L.latLng(p.coords.latitude,p.coords.longitude)),()=>toast("Position refusée ou indisponible : touchez la carte"),{enableHighAccuracy:true,timeout:10000});return;}
   if(act==="dropzoom"){const x=drops.find(y=>y.id===Number(b.dataset.d));if(!x)return;mapView={c:L.latLng(x.lat,x.lng),z:16};if(view!=="map"){go("map");}else{mapObj.setView(mapView.c,16);try{window.scrollTo(0,0);}catch(e){}}return;}
