@@ -163,7 +163,7 @@ const inviteUrl=s=>SITE+"/rejoindre/"+invites[s].token;
 const SEC_CLS=["t-a","t-b","t-c","t-alert"];
 const secTag=s=>s?`<span class="tag ${SEC_CLS[Math.max(0,SECTORS.indexOf(s))%SEC_CLS.length]}">${esc(s)}</span>`:"";
 const sectorOf=n=>(schools.find(x=>x.n===n)||{}).s||"";
-const schoolSelect=(name,v,emptyLabel,onlySector)=>`<select name="${name}" id="sel-${name}"><option value="">${emptyLabel}</option>${SECTORS.filter(s=>!onlySector||s===onlySector).map(s=>`<optgroup label="Secteur ${s}">${schools.filter(x=>x.s===s).sort((a,b)=>a.n.localeCompare(b.n,"fr")).map(x=>`<option ${x.n===v?"selected":""}>${esc(x.n)}</option>`).join("")}</optgroup>`).join("")}</select>`;
+const schoolSelect=(name,v,emptyLabel,onlySector)=>`<select name="${name}" id="sel-${name}"><option value="">${emptyLabel}</option>${SECTORS.filter(s=>!onlySector||s===onlySector).map(s=>`<optgroup label="${vc("sector")} ${s}">${schools.filter(x=>x.s===s).sort((a,b)=>a.n.localeCompare(b.n,"fr")).map(x=>`<option ${x.n===v?"selected":""}>${esc(x.n)}</option>`).join("")}</optgroup>`).join("")}</select>`;
 
 // ---------- données fictives ----------
 const NOTIF_DEFAULT={inscrits:true,changes:true,rappel:true};
@@ -238,6 +238,34 @@ function transfer(a,to){const from=userById(a.by);a.by=to.id;a.name=to.name;a.ph
   if(from&&from.id!==me.id) sendMail(from,"Responsabilité transférée : "+a.title,me.name+" a confié la responsabilité de cette action à "+to.name+".\n\n"+resume(a));
   avail.filter(x=>x.a===a.id&&![to.id,from&&from.id,me.id].includes(x.u)).map(x=>userById(x.u)).filter(u=>u&&u.notif.changes).forEach(u=>sendMail(u,"Nouveau responsable : "+a.title,"Le responsable de cette action est désormais "+to.name+".\n\n"+resume(a)));}
 
+// ---------- vocabulaire modifiable (Paramètres) : « établissement » et « secteur » ----------
+let voc={school:"",schools:"",sector:"",sectors:"",school_fem:false,sector_fem:false};
+const VOC_DEF={school:"établissement",schools:"établissements",sector:"secteur",sectors:"secteurs"};
+const W=k=>voc[k]||VOC_DEF[k];
+const ucf=t=>t.charAt(0).toUpperCase()+t.slice(1);
+const Wc=k=>ucf(W(k));
+const Wf=k=>!!voc[k.replace(/s$/,"")+"_fem"];
+// Mot précédé d'un déterminant accordé : Wa("school","le") → « l'établissement », avec « zone » (féminin) → « la zone ».
+function Wa(k,form){
+  const w=W(k),f=Wf(k),v=/^[aeiouyhàâäéèêëîïôöùûü]/i.test(w);
+  if(k.endsWith("s")) return ({le:"les ",du:"des ",au:"aux ",ce:"ces ",tous:f?"toutes ":"tous "}[form]||"")+w;
+  switch(form){
+    case "le": return v?"l'"+w:(f?"la ":"le ")+w;
+    case "un": return (f?"une ":"un ")+w;
+    case "dun": return (f?"d'une ":"d'un ")+w;
+    case "du": return v?"de l'"+w:(f?"de la ":"du ")+w;
+    case "au": return v?"à l'"+w:(f?"à la ":"au ")+w;
+    case "ce": return (f?"cette ":(v?"cet ":"ce "))+w;
+    case "nouveau": return (f?"nouvelle ":(v?"nouvel ":"nouveau "))+w;
+    case "aucun": return (f?"aucune ":"aucun ")+w;
+    case "mon": return (f&&!v?"ma ":"mon ")+w;
+    case "tous": return (f?"toutes ":"tous ")+W(k+"s");
+  }
+  return w;
+}
+const vw=k=>esc(W(k)), vc=k=>esc(Wc(k)), va=(k,f)=>esc(Wa(k,f)), vac=(k,f)=>esc(ucf(Wa(k,f)));
+const deduitTxt=()=>ucf(Wa("sector","le"))+" sera déduit"+(Wf("sector")?"e":"")+" "+Wa("school","du");
+
 // ---------- en-tête ----------
 let siteName="Actions militantes", siteLogo="";
 function applyBrand(){
@@ -249,7 +277,7 @@ function header(){
   const nav=document.getElementById("nav"), who=document.getElementById("who");
   if(!isMember()) nav.innerHTML="";
   else {
-    const items=[["list","Actions"],["kit","Kit de mobilisation"],["schools","Établissements"],["new","Proposer une action"],["mine","Mes actions"],["account","Mon compte"]];
+    const items=[["list","Actions"],["kit","Kit de mobilisation"],["schools",vc("schools")],["new","Proposer une action"],["mine","Mes actions"],["account","Mon compte"]];
     if(isMod()) items.push(["admin","Modération"]);
     if(isAdmin()) items.push(["settings","Paramètres"]);
     nav.innerHTML=items.map(([k,l])=>`<a href="#" data-go="${k}" class="${view===k||((view==="detail"||view==="past")&&k==="list")||(view==="edit"&&k==="new")||(view==="school"&&k==="schools")?"on":""}">${l}</a>`).join("");
@@ -260,7 +288,7 @@ function header(){
 // ---------- connexion ----------
 const V={};
 V.login=()=>`<div class="login card">
-  ${pendingInvite?`<div class="invite-banner">Vous avez été invité par le secteur <strong>${esc(pendingInvite)}</strong>. Votre compte sera validé dès que votre adresse e-mail sera confirmée.</div>`:""}
+  ${pendingInvite?`<div class="invite-banner">Vous avez été invité par ${va("sector","le")} <strong>${esc(pendingInvite)}</strong>. Votre compte sera validé dès que votre adresse e-mail sera confirmée.</div>`:""}
   <h1>Actions de la mobilisation</h1>
   <p class="muted">Proposez une action (tractage, affichage, rassemblement…) ou inscrivez-vous à celles déjà proposées.</p>
   <form id="loginf">
@@ -271,7 +299,7 @@ V.login=()=>`<div class="login card">
   <div class="sep">démonstration</div>
   <p class="small muted">Comptes existants&nbsp;: camille.demo@gmail.com, nadia.demo@gmail.com (modératrice), admin.demo@gmail.com (administrateur). Toute autre adresse crée un nouveau compte.</p>
   <div class="roles">
-    <button data-act="invite" data-s="Sud">Arriver par le lien d'invitation du secteur Sud</button>
+    <button data-act="invite" data-s="Sud">Arriver par le lien d'invitation ${va("sector","du")} Sud</button>
     <button data-act="as" data-u="1">Entrer directement comme Camille (membre)</button>
     <button data-act="as" data-u="2">Entrer directement comme Nadia (modératrice)</button>
     <button data-act="as" data-u="8">Entrer directement comme Alex (administrateur)</button>
@@ -293,17 +321,17 @@ V.otp=()=>{const o=otp;if(!o) return V.login();
 V.pending=()=>`<div class="login card">
   <h1>Compte en attente de validation</h1>
   <p>Bonjour ${esc(me.name)}. Votre adresse (${esc(me.email)}) est confirmée.</p>
-  <p class="muted">Un responsable de secteur doit valider votre compte avant que vous puissiez voir les actions. Si l'on vous a envoyé le lien d'invitation de votre secteur, utilisez-le&nbsp;: le compte est alors validé tout de suite.</p>
+  <p class="muted">Un responsable de ${vw("sector")} doit valider votre compte avant que vous puissiez voir les actions. Si l'on vous a envoyé le lien d'invitation de votre ${vw("sector")}, utilisez-le&nbsp;: le compte est alors validé tout de suite.</p>
   <form id="acc" style="text-align:left"><input type="hidden" name="first" value="${esc(me.first)}"><input type="hidden" name="last" value="${esc(me.last)}"><input type="hidden" name="phone" value="${esc(me.phone)}">
-    <label>En attendant, indiquez votre établissement</label>${schoolSelect("school",me.school,"Choisir un établissement")}
-    <p class="hint" id="sec-hint">${me.school?`Secteur&nbsp;: ${secTag(sectorOf(me.school))}`:"Le secteur sera déduit de l'établissement, et le responsable de ce secteur sera prévenu."}</p>
+    <label>En attendant, indiquez votre ${vw("school")}</label>${schoolSelect("school",me.school,esc("Choisir "+Wa("school","un")))}
+    <p class="hint" id="sec-hint">${me.school?`${vc("sector")}&nbsp;: ${secTag(sectorOf(me.school))}`:esc(deduitTxt()+", et le responsable "+Wa("sector","du")+" sera prévenu.")}</p>
     <div class="row" style="margin-top:10px"><button class="primary" type="submit">Enregistrer</button></div></form></div>`;
 V.welcome=()=>`<div class="login card" style="text-align:left">
   <h1>Bienvenue, ${esc(me.name)}</h1>
-  <p>Votre compte est validé grâce au lien d'invitation du secteur ${secTag(me.inviteSector)}.</p>
+  <p>Votre compte est validé grâce au lien d'invitation ${va("sector","du")} ${secTag(me.inviteSector)}.</p>
   <form id="acc"><input type="hidden" name="first" value="${esc(me.first)}"><input type="hidden" name="last" value="${esc(me.last)}">
-    <label>Votre établissement</label>${schoolSelect("school",me.school,"Choisir un établissement",me.inviteSector)}
-    <p class="hint">Seuls les établissements du secteur ${esc(me.inviteSector)} sont proposées. Vous pourrez changer plus tard dans «${NB}Mon compte${NB}».</p>
+    <label>Votre ${vw("school")}</label>${schoolSelect("school",me.school,esc("Choisir "+Wa("school","un")),me.inviteSector)}
+    <p class="hint">Seul${Wf("school")?"e":""}s ${va("schools","le")} ${va("sector","du")} ${esc(me.inviteSector)} sont proposé${Wf("school")?"e":""}s. Vous pourrez changer plus tard dans «${NB}Mon compte${NB}».</p>
     <label>Téléphone (facultatif)</label><input name="phone" type="tel" placeholder="06 12 34 56 78">
     <p class="hint">Il ne sera prérempli que lorsque vous proposez une action, et affiché seulement si vous l'acceptez.</p>
     <div class="row" style="margin-top:14px"><button class="primary" type="submit">Voir les actions</button></div></form></div>`;
@@ -316,7 +344,7 @@ function recapText(sec){
   const longDate=iso=>{const x=d(iso);return JOURS[x.getDay()]+" "+x.getDate()+NB+ML[x.getMonth()];};
   const rows=actions.filter(a=>a.date>=from&&a.date<=to&&(!sec||a.sector===sec||!a.sector)).sort((a,b)=>(a.date+(a.start||"")).localeCompare(b.date+(b.start||"")));
   const TE=typeEmoji;
-  const L=["📣 *Actions à venir – "+(sec?"secteur "+sec:"tous secteurs")+"*","Du "+longDate(from)+" au "+longDate(to)];
+  const L=["📣 *Actions à venir – "+(sec?W("sector")+" "+sec:Wa("sector","tous"))+"*","Du "+longDate(from)+" au "+longDate(to)];
   if(!rows.length){L.push("","Aucune action prévue pour le moment. Proposez-en une : "+SITE+"/proposer");return L.join("\n");}
   let day=null;
   rows.forEach(a=>{
@@ -341,7 +369,7 @@ function actionCard(a){
   const n=count(a), x=d(a.date), fill=a.needed?Math.min(100,Math.round(n/a.needed*100)):0, past=isPast(a);
   return `<div class="card action ${a.status==="cancelled"?"cancelled":""}">
     <div class="date"><span>${JOURS[x.getDay()].slice(0,3)}.</span><b>${x.getDate()}</b><span>${MOIS[x.getMonth()]}</span></div>
-    <div><div class="row" style="gap:6px;margin-bottom:4px"><span class="tag t-type">${esc(a.type)}</span>${secTag(a.sector)||'<span class="tag t-type">Tous secteurs</span>'}</div>
+    <div><div class="row" style="gap:6px;margin-bottom:4px"><span class="tag t-type">${esc(a.type)}</span>${secTag(a.sector)||`<span class="tag t-type">${vac("sector","tous")}</span>`}</div>
       <h3><a href="#" data-go="detail" data-p="${a.id}" style="color:inherit">${esc(a.title)}</a></h3>
       <div class="meta">${esc(horaire(a))} · ${esc(a.place)}</div>
       <div class="meta">Responsable&nbsp;: ${esc(a.name)}</div>
@@ -352,7 +380,7 @@ function actionCard(a){
 }
 const tabs=on=>`<div class="tabs"><a href="#" data-go="list" class="${on==="list"?"on":""}">À venir</a><a href="#" data-go="past" class="${on==="past"?"on":""}">Passées</a></div>`;
 const filtersHtml=()=>`<div class="filters">
-    <label class="small">Secteur&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label>
+    <label class="small">${vc("sector")}&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label>
     <label class="small">Type&nbsp;: <select id="ft"><option value="">Tous</option>${TYPES.map(s=>`<option ${s===fType?"selected":""}>${esc(s)}</option>`).join("")}</select></label>
   </div>`;
 const filtered=()=>actions.filter(a=>(!fSector||a.sector===fSector||!a.sector)&&(!fType||a.type===fType));
@@ -367,7 +395,7 @@ V.list=()=>{
   const rows=filtered().filter(a=>!isPast(a)).sort((a,b)=>(a.date+(a.start||"")).localeCompare(b.date+(b.start||"")));
   return `<div class="row"><h1>Actions à venir</h1><span class="spacer"></span><button class="primary" data-go="new">Proposer une action</button></div>${tabs("list")}
   <div class="filters">
-    <label class="small">Secteur&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label>
+    <label class="small">${vc("sector")}&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label>
     <label class="small">Type&nbsp;: <select id="ft"><option value="">Tous</option>${TYPES.map(s=>`<option ${s===fType?"selected":""}>${esc(s)}</option>`).join("")}</select></label>
   </div>${rows.length?rows.map(actionCard).join(""):`<p class="muted">Aucune action ne correspond à ces filtres.</p>`}`;
 };
@@ -393,14 +421,14 @@ V.detail=()=>{
   const people=avail.filter(x=>x.a===a.id).map(x=>userById(x.u)).filter(Boolean);
   const past=isPast(a), canEdit=(isMod()||a.by===me.id)&&!past, open=a.status!=="cancelled"&&!past, cancelled=a.status==="cancelled";
   return `<p><a href="#" data-go="${past?"past":"list"}">← ${past?"Actions passées":"Toutes les actions"}</a></p>
-  <div class="card"><div class="row" style="gap:6px"><span class="tag t-type">${esc(a.type)}</span>${secTag(a.sector)||'<span class="tag t-type">Tous secteurs</span>'}${cancelled?'<span class="tag t-alert">Annulée</span>':""}${past&&!cancelled?'<span class="tag t-past">Terminée</span>':""}</div>
+  <div class="card"><div class="row" style="gap:6px"><span class="tag t-type">${esc(a.type)}</span>${secTag(a.sector)||`<span class="tag t-type">${vac("sector","tous")}</span>`}${cancelled?'<span class="tag t-alert">Annulée</span>':""}${past&&!cancelled?'<span class="tag t-past">Terminée</span>':""}</div>
     <h1 style="margin-top:6px;${cancelled?"text-decoration:line-through":""}">${esc(a.title)}</h1>
     <p><strong>${esc(longDate(a.date))}</strong> · ${esc(horaire(a))}<br>${esc(a.place)}</p>
     ${a.desc?`<p>${esc(a.desc)}</p>`:""}
     ${past?`<div class="note-past">Cette action ${cancelled?"était prévue":"a eu lieu"} le ${esc(longDate(a.date))}. Les inscriptions sont closes.</div>`:""}
     ${cancelled&&a.cancelMsg?`<div class="alert">Message du responsable&nbsp;: ${esc(a.cancelMsg)}</div>`:""}
     <h2>Responsable</h2>
-    <p>${esc(a.name)}${a.consent&&a.phone?` – <a href="tel:${esc(a.phone.replace(/\s/g,""))}">${esc(a.phone)}</a>`:` <span class="muted small">(numéro non affiché, contacter via le groupe WhatsApp du secteur)</span>`}</p>
+    <p>${esc(a.name)}${a.consent&&a.phone?` – <a href="tel:${esc(a.phone.replace(/\s/g,""))}">${esc(a.phone)}</a>`:` <span class="muted small">(numéro non affiché, contacter via le groupe WhatsApp ${va("sector","du")})</span>`}</p>
     ${open?`<div class="share">
       <a class="btn" href="https://wa.me/?text=${encodeURIComponent(shareText(a))}" target="_blank" rel="noopener">Partager sur WhatsApp</a>
       <a class="btn" href="mailto:?subject=${encodeURIComponent(typeEmoji(a.type)+" "+(a.title.toLowerCase().startsWith(a.type.toLowerCase())?"":a.type+" : ")+a.title+" – "+longDate(a.date))}&body=${encodeURIComponent(shareText(a,false))}">Partager par e-mail</a>
@@ -419,7 +447,7 @@ V.detail=()=>{
     ${canEdit?`<details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;color:var(--accent)">Transférer la responsabilité</summary>
       <form id="transf" class="card" style="margin:10px 0 0;background:var(--bg)"><label>Nouveau responsable</label>
       <select name="u" required><option value=""></option>${SECTORS.concat([""]).map(sec=>{const list=users.filter(x=>x.role!=="pending"&&x.id!==a.by&&sectorOf(x.school)===sec).sort((x,y)=>x.name.localeCompare(y.name,"fr"));
-        return list.length?`<optgroup label="${sec?"Secteur "+esc(sec):"Sans secteur"}">${list.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</optgroup>`:"";}).join("")}</select>
+        return list.length?`<optgroup label="${sec?vc("sector")+" "+esc(sec):"Sans "+vw("sector")}">${list.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join("")}</optgroup>`:"";}).join("")}</select>
       <p class="hint">Le nouveau responsable est prévenu par e-mail, ainsi que les inscrits. Son numéro n'est affiché qu'après son propre accord.</p>
       <div class="row" style="margin-top:10px"><button class="primary" type="submit">Transférer</button></div></form></details>`:""}
     <div id="cancelbox"></div>
@@ -439,7 +467,7 @@ function form(a,isNew){
     <label class="check"><input type="checkbox" name="consent" ${a.consent?"checked":""}> J'accepte que mon numéro soit visible par les membres validés du site, pour que les personnes intéressées par l'action puissent me joindre facilement.</label>
     <div class="grid2">
       <div><label>Type d'action</label><select name="type" required>${opt(TYPES,a.type)}</select></div>
-      <div><label>Secteur</label><select name="sector"><option value="">Tous secteurs</option>${opt(SECTORS,a.sector)}</select></div>
+      <div><label>${vc("sector")}</label><select name="sector"><option value="">${vac("sector","tous")}</option>${opt(SECTORS,a.sector)}</select></div>
     </div>
     <label>Intitulé</label><input name="title" required value="${esc(a.title)}" placeholder="Tractage devant la gare…">
     <label>Lieu</label><input name="place" required value="${esc(a.place)}" placeholder="Place du marché, adresse…">
@@ -467,8 +495,8 @@ V.account=()=>`<h1>Mon compte</h1><form id="acc" class="card">
   <div class="row"><div style="flex:1;min-width:120px"><label>Prénom</label><input name="first" required value="${esc(me.first)}"></div><div style="flex:1;min-width:120px"><label>Nom</label><input name="last" required value="${esc(me.last)}"></div></div>
   <p class="hint">Affiché aux autres membres sous la forme «${NB}${esc(me.name)}${NB}» (prénom et initiale du nom). Les responsables voient votre nom complet.</p>
   <label>Téléphone (prérempli quand vous proposez une action)</label><input name="phone" type="tel" value="${esc(me.phone)}">
-  <label>Votre établissement</label>${schoolSelect("school",me.school,"Non précisée")}
-  <p class="hint" id="sec-hint">${me.school?`Secteur&nbsp;: ${secTag(sectorOf(me.school))}`:"Le secteur sera déduit de l'établissement."}</p>
+  <label>Votre ${vw("school")}</label>${schoolSelect("school",me.school,"Non précisé"+(Wf("school")?"e":""))}
+  <p class="hint" id="sec-hint">${me.school?`${vc("sector")}&nbsp;: ${secTag(sectorOf(me.school))}`:esc(deduitTxt()+".")}</p>
   <p class="small muted">Adresse de connexion&nbsp;: ${esc(me.email)}</p>
   <h2 style="margin-top:18px">Recevoir un e-mail…</h2>
   <label class="check"><input type="checkbox" name="n_inscrits" ${me.notif.inscrits?"checked":""}> quand quelqu'un s'inscrit à une action que j'ai proposée</label>
@@ -481,18 +509,18 @@ V.admin=()=>{
   const pend=users.filter(u=>u.role==="pending"), others=users.filter(u=>u.role!=="pending");
   const mySec=sectorOf(me.school);
   return `<h1>Modération</h1>
-  <p class="muted small">Les modérateurs (responsables de secteur) valident les comptes arrivés sans lien d'invitation, modifient, annulent ou suppriment les actions, et peuvent nommer d'autres modérateurs. Les administrateurs gèrent en plus les paramètres et les liens d'invitation.</p>
+  <p class="muted small">Les modérateurs (responsables de ${vw("sector")}) valident les comptes arrivés sans lien d'invitation, modifient, annulent ou suppriment les actions, et peuvent nommer d'autres modérateurs. Les administrateurs gèrent en plus les paramètres et les liens d'invitation.</p>
   <div class="card"><h2>Comptes en attente (${pend.length})</h2>
-    ${pend.length?`<table><tr><th>Nom</th><th>Adresse</th><th>Établissement</th><th></th></tr>${pend.map(u=>`<tr><td>${esc(fullName(u))}</td><td>${esc(u.email)}</td><td>${u.school?esc(u.school)+" "+secTag(sectorOf(u.school)):`<span class="muted small">Non précisée</span>`}</td><td class="row"><button class="ok" data-act="approve" data-u="${u.id}">Valider</button><button class="link" data-act="refuse" data-u="${u.id}">Refuser</button></td></tr>`).join("")}</table>`:`<p class="muted">Aucun compte en attente.</p>`}
-    ${mySec&&!isAdmin()?`<p class="small muted">Pour éviter d'avoir à valider chaque compte, partagez le lien d'invitation du secteur ${esc(mySec)} dans son groupe WhatsApp. Demandez-le à un administrateur.</p>`:""}</div>
-  <div class="card"><h2>Membres (${others.length})</h2><table><tr><th>Nom</th><th>Établissement</th><th>Arrivé par</th><th>Rôle</th></tr>
-    ${others.map(u=>`<tr><td>${esc(fullName(u))}<div class="small muted">${esc(u.email)}${u.name!==fullName(u)?` · affiché «${NB}${esc(u.name)}${NB}»`:""}</div>${isAdmin()?`<details><summary class="small" style="cursor:pointer;color:var(--muted)">Corriger le nom</summary><form class="namefix row" data-u="${u.id}" style="margin-top:6px;flex-wrap:nowrap"><input name="first" required value="${esc(u.first||"")}" placeholder="Prénom" style="min-width:0"><input name="last" required value="${esc(u.last||"")}" placeholder="Nom" style="min-width:0"><button type="submit">OK</button></form></details>`:""}</td><td>${isAdmin()?`<select data-act="usersch" data-u="${u.id}"><option value="">Non précisé</option>${SECTORS.map(s=>`<optgroup label="Secteur ${esc(s)}">${schools.filter(x=>x.s===s).sort((a,b)=>a.n.localeCompare(b.n,"fr")).map(x=>`<option ${x.n===u.school?"selected":""}>${esc(x.n)}</option>`).join("")}</optgroup>`).join("")}</select> `:esc(u.school)+" "}${secTag(sectorOf(u.school))}</td><td class="small">${u.inviteSector?"Lien "+esc(u.inviteSector):"Validation"}</td><td>
+    ${pend.length?`<table><tr><th>Nom</th><th>Adresse</th><th>${vc("school")}</th><th></th></tr>${pend.map(u=>`<tr><td>${esc(fullName(u))}</td><td>${esc(u.email)}</td><td>${u.school?esc(u.school)+" "+secTag(sectorOf(u.school)):`<span class="muted small">Non précisée</span>`}</td><td class="row"><button class="ok" data-act="approve" data-u="${u.id}">Valider</button><button class="link" data-act="refuse" data-u="${u.id}">Refuser</button></td></tr>`).join("")}</table>`:`<p class="muted">Aucun compte en attente.</p>`}
+    ${mySec&&!isAdmin()?`<p class="small muted">Pour éviter d'avoir à valider chaque compte, partagez le lien d'invitation ${va("sector","du")} ${esc(mySec)} dans son groupe WhatsApp. Demandez-le à un administrateur.</p>`:""}</div>
+  <div class="card"><h2>Membres (${others.length})</h2><table><tr><th>Nom</th><th>${vc("school")}</th><th>Arrivé par</th><th>Rôle</th></tr>
+    ${others.map(u=>`<tr><td>${esc(fullName(u))}<div class="small muted">${esc(u.email)}${u.name!==fullName(u)?` · affiché «${NB}${esc(u.name)}${NB}»`:""}</div>${isAdmin()?`<details><summary class="small" style="cursor:pointer;color:var(--muted)">Corriger le nom</summary><form class="namefix row" data-u="${u.id}" style="margin-top:6px;flex-wrap:nowrap"><input name="first" required value="${esc(u.first||"")}" placeholder="Prénom" style="min-width:0"><input name="last" required value="${esc(u.last||"")}" placeholder="Nom" style="min-width:0"><button type="submit">OK</button></form></details>`:""}</td><td>${isAdmin()?`<select data-act="usersch" data-u="${u.id}"><option value="">Non précisé</option>${SECTORS.map(s=>`<optgroup label="${vc("sector")} ${esc(s)}">${schools.filter(x=>x.s===s).sort((a,b)=>a.n.localeCompare(b.n,"fr")).map(x=>`<option ${x.n===u.school?"selected":""}>${esc(x.n)}</option>`).join("")}</optgroup>`).join("")}</select> `:esc(u.school)+" "}${secTag(sectorOf(u.school))}</td><td class="small">${u.inviteSector?"Lien "+esc(u.inviteSector):"Validation"}</td><td>
       <select data-act="role" data-u="${u.id}" ${u.id===me.id||(u.role==="admin"&&!isAdmin())?"disabled":""}>${[["member","Membre"],["moderator","Modérateur"],["admin","Administrateur"]].filter(([k])=>k!=="admin"||isAdmin()||u.role==="admin").map(([k,l])=>`<option value="${k}" ${u.role===k?"selected":""}>${l}</option>`).join("")}</select>
       ${u.id!==me.id&&u.role!=="admin"?`<button class="link small" data-act="block" data-u="${u.id}">Retirer l'accès</button>`:""}</td></tr>`).join("")}</table>
-    ${isAdmin()?`<p class="small muted">Le secteur d'une personne est celui de son établissement${NB}: pour la changer de secteur, choisissez un établissement de l'autre secteur.</p>`:""}
+    ${isAdmin()?`<p class="small muted">${vac("sector","le")} d'une personne est ${Wf("sector")?"celle":"celui"} de son ${vw("school")}${NB}: pour la changer de ${vw("sector")}, choisissez ${va("school","un")} de l'autre ${vw("sector")}.</p>`:""}
     <p class="small muted">«${NB}Retirer l'accès${NB}» remet le compte en attente, par exemple pour une personne arrivée par un lien qui aurait fuité.</p></div>
   <div class="card"><h2>Message WhatsApp</h2><p class="small muted">Les actions des 7 prochains jours, mises en forme pour un groupe WhatsApp, avec les besoins en personnes et les liens d'inscription. Sans nom ni numéro de téléphone.</p>
-    <div class="filters"><label class="small">Secteur&nbsp;: <select id="recsec"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===recSector?"selected":""}>${s}</option>`).join("")}</select></label></div>
+    <div class="filters"><label class="small">${vc("sector")}&nbsp;: <select id="recsec"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===recSector?"selected":""}>${s}</option>`).join("")}</select></label></div>
     <textarea readonly rows="14" style="display:block;width:100%;box-sizing:border-box;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;margin-top:8px">${esc(recapText(recSector))}</textarea>
     <div class="row" style="margin-top:10px"><button class="primary" data-act="copyrecap">Copier le message</button><a class="btn" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(recapText(recSector))}">Ouvrir dans WhatsApp</a></div>
     <p class="hint">Les *astérisques* s'affichent en gras et les ~tildes~ barrent le texte dans WhatsApp.</p></div>
@@ -507,24 +535,32 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
       <div style="flex:1;min-width:200px"><label>${siteLogo?"Remplacer le logo":"Logo"}</label><input id="logofile" type="file" accept="image/png,image/jpeg,image/webp"></div></div>
     <p class="hint">PNG, JPEG ou WebP, 2${NB}Mo au plus. Une image carrée rend mieux${NB}: le logo sert aussi d'icône dans l'onglet du navigateur. Dans la démo, il n'est pas enregistré.</p>
     ${siteLogo?`<button class="link" data-act="dellogo">Retirer le logo</button>`:""}</div>
+  <div class="card"><h2>Vocabulaire</h2>
+    <p class="small muted">Les mots utilisés partout sur le site pour désigner les lieux de rattachement des membres et leurs regroupements. Par exemple «${NB}école${NB}» et «${NB}quartier${NB}», ou «${NB}entreprise${NB}» et «${NB}zone${NB}».</p>
+    <form id="vocf">${[["school","Lieu de rattachement"],["sector","Regroupement"]].map(([k,lab])=>`<fieldset style="border:1px solid var(--line);border-radius:10px;padding:4px 14px 10px;margin:10px 0"><legend style="font-weight:600;padding:0 6px">${lab}</legend>
+      <div class="grid2"><div><label>Au singulier</label><input name="${k}" maxlength="40" value="${esc(W(k))}" placeholder="${VOC_DEF[k]}"></div><div><label>Au pluriel</label><input name="${k}s" maxlength="40" value="${esc(W(k+"s"))}" placeholder="${VOC_DEF[k+"s"]}"></div></div>
+      <label class="check"><input type="checkbox" name="${k}_fem" value="1" ${Wf(k)?"checked":""}> Mot féminin (une école, une zone…)</label>
+      <p class="hint">Aperçu${NB}: ${va(k,"le")}, ${va(k,"un")}, ${va(k,"du")}, ${va(k,"ce")}, ${va(k,"tous")}.</p></fieldset>`).join("")}
+      <button class="primary" type="submit">Enregistrer</button></form>
+    <p class="hint">Laissez vide pour revenir à «${NB}établissement${NB}» et «${NB}secteur${NB}». Les adresses des pages ne changent pas.</p></div>
   <div class="card"><h2>Liens d'invitation</h2>
-    <div class="alert"><strong>Attention.</strong> Toute personne qui ouvre un lien d'invitation obtient un compte validé, sans contrôle d'un responsable. Ne le partagez que dans le groupe WhatsApp du secteur, jamais sur un tract, une affiche ou un réseau social. S'il circule au-delà, réinitialisez-le&nbsp;: l'ancien lien cesse aussitôt de fonctionner, et les comptes déjà créés restent actifs (vous pouvez leur retirer l'accès dans Modération).</div>
+    <div class="alert"><strong>Attention.</strong> Toute personne qui ouvre un lien d'invitation obtient un compte validé, sans contrôle d'un responsable. Ne le partagez que dans le groupe WhatsApp ${va("sector","du")}, jamais sur un tract, une affiche ou un réseau social. S'il circule au-delà, réinitialisez-le&nbsp;: l'ancien lien cesse aussitôt de fonctionner, et les comptes déjà créés restent actifs (vous pouvez leur retirer l'accès dans Modération).</div>
     ${SECTORS.map(s=>{const iv=invites[s];return `<div style="margin:14px 0"><div class="row" style="margin-bottom:6px">${secTag(s)}<span class="small muted">Créé le ${esc(longDate(iv.since))} · ${iv.used}${NB}compte${iv.used>1?"s":""} créé${iv.used>1?"s":""} avec ce lien</span></div>
       <div class="linkbox"><code>${esc(inviteUrl(s))}</code><button data-act="copyinv" data-s="${esc(s)}">Copier</button><button data-act="resetinv" data-s="${esc(s)}">Réinitialiser</button></div></div>`;}).join("")}
   </div>
-  <div class="card"><h2>Secteurs</h2>
-    <table><tr><th>Secteur</th><th>Établissements</th><th></th></tr>${SECTORS.map(s=>`<tr><td>${secTag(s)}</td><td>${schools.filter(x=>x.s===s).length}</td>
-      <td>${schools.some(x=>x.s===s)?`<span class="small muted">Déplacez ses établissements avant de le supprimer</span>`:`<button class="link" data-act="delsec" data-s="${esc(s)}">Supprimer</button>`}</td></tr>`).join("")}</table>
-    <form id="secf" class="row" style="margin-top:10px;align-items:flex-end"><div><label>Nouveau secteur</label><input name="s" required placeholder="Centre" style="width:120px"></div><button type="submit">Ajouter</button></form>
-    <p class="hint">Un lien d'invitation est créé automatiquement pour chaque nouveau secteur.</p></div>
-  <div class="card"><h2>Établissements (${schools.length})</h2>
-    <p class="small muted">Changer un établissement de secteur met à jour le secteur de tous les comptes qui y sont rattachés. Le renommer ne change rien d'autre : comptes, référent et fiche sont conservés.</p>
-    <table><tr><th>Établissement</th><th>Secteur</th><th>Comptes</th><th></th></tr>${[...schools].sort((a,b)=>a.s.localeCompare(b.s)||a.n.localeCompare(b.n,"fr")).map(x=>{const n=users.filter(u=>u.school===x.n).length;return `<tr>
+  <div class="card"><h2>${vc("sectors")}</h2>
+    <table><tr><th>${vc("sector")}</th><th>${vc("schools")}</th><th></th></tr>${SECTORS.map(s=>`<tr><td>${secTag(s)}</td><td>${schools.filter(x=>x.s===s).length}</td>
+      <td>${schools.some(x=>x.s===s)?`<span class="small muted">Déplacez ses ${vw("schools")} avant de ${Wf("sector")?"la":"le"} supprimer</span>`:`<button class="link" data-act="delsec" data-s="${esc(s)}">Supprimer</button>`}</td></tr>`).join("")}</table>
+    <form id="secf" class="row" style="margin-top:10px;align-items:flex-end"><div><label>${vac("sector","nouveau")}</label><input name="s" required placeholder="Centre" style="width:120px"></div><button type="submit">Ajouter</button></form>
+    <p class="hint">Un lien d'invitation est créé automatiquement pour chaque ${va("sector","nouveau")}.</p></div>
+  <div class="card"><h2>${vc("schools")} (${schools.length})</h2>
+    <p class="small muted">Changer ${va("school","un")} de ${vw("sector")} met à jour ${va("sector","le")} de tous les comptes qui y sont rattachés. Le renommer ne change rien d'autre : comptes, référent et fiche sont conservés.</p>
+    <table><tr><th>${vc("school")}</th><th>${vc("sector")}</th><th>Comptes</th><th></th></tr>${[...schools].sort((a,b)=>a.s.localeCompare(b.s)||a.n.localeCompare(b.n,"fr")).map(x=>{const n=users.filter(u=>u.school===x.n).length;return `<tr>
       <td><a href="#" data-go="school" data-p="${x.id}">${esc(x.n)}</a>
         <details><summary class="small" style="cursor:pointer;color:var(--muted)">Renommer</summary><form class="renf row" data-id="${x.id}" style="margin-top:6px;flex-wrap:nowrap"><input name="n" required maxlength="120" value="${esc(x.n)}" style="min-width:0"><button type="submit">OK</button></form></details></td><td><select data-act="schsec" data-n="${esc(x.n)}">${SECTORS.map(s=>`<option ${s===x.s?"selected":""}>${s}</option>`).join("")}</select></td><td>${n}</td>
       <td>${n?"":`<button class="link" data-act="delsch" data-n="${esc(x.n)}">Supprimer</button>`}</td></tr>`;}).join("")}</table>
-    <form id="schf" class="row" style="margin-top:10px;align-items:flex-end"><div style="flex:1;min-width:200px"><label>Nouvel établissement</label><input name="n" required placeholder="Nouvel établissement (rentrée 2027)"></div>
-      <div><label>Secteur</label><select name="s">${SECTORS.map(s=>`<option>${s}</option>`).join("")}</select></div><button type="submit">Ajouter</button></form></div>
+    <form id="schf" class="row" style="margin-top:10px;align-items:flex-end"><div style="flex:1;min-width:200px"><label>${vac("school","nouveau")}</label><input name="n" required placeholder="${vac("school","nouveau")} (rentrée 2027)"></div>
+      <div><label>${vc("sector")}</label><select name="s">${SECTORS.map(s=>`<option>${s}</option>`).join("")}</select></div><button type="submit">Ajouter</button></form></div>
   <div class="card"><h2>Types d'action</h2>
     <div class="row">${TYPES.map(t=>`<span class="tag t-type" style="padding:4px 10px">${esc(t)} <button class="link" data-act="deltype" data-t="${esc(t)}" title="Retirer">×</button></span>`).join("")}</div>
     <form id="typef" class="row" style="margin-top:10px;align-items:flex-end"><div><label>Nouveau type</label><input name="t" required placeholder="Pique-nique revendicatif"></div><button type="submit">Ajouter</button></form></div>
@@ -532,29 +568,29 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
 V.schools=()=>{
   const rows=schools.filter(x=>!fSector||x.s===fSector).sort((a,b)=>a.s.localeCompare(b.s)||a.n.localeCompare(b.n,"fr"));
   const missing=rows.filter(x=>!x.ref).length;
-  return `<h1>Établissements</h1><p class="muted small">Chaque établissement peut avoir un référent, membre du site, et un point de dépôt du matériel. Le numéro d'un référent n'est affiché qu'avec son accord.</p>
-  <div class="filters"><label class="small">Secteur&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label></div>
-  <p class="small">${rows.length}${NB}établissement${rows.length>1?"s":""}${missing?`, dont <strong>${missing}${NB}sans référent</strong>`:", tous avec un référent"}.</p>
-  <div class="card"><table><tr><th>Établissement</th><th>Secteur</th><th>Référent</th><th>Téléphone</th><th>Point de dépôt</th></tr>
+  return `<h1>${vc("schools")}</h1><p class="muted small">Chaque ${vw("school")} peut avoir un référent, membre du site, et un point de dépôt du matériel. Le numéro d'un référent n'est affiché qu'avec son accord.</p>
+  <div class="filters"><label class="small">${vc("sector")}&nbsp;: <select id="fs"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===fSector?"selected":""}>${s}</option>`).join("")}</select></label></div>
+  <p class="small">${rows.length}${NB}${vw(rows.length>1?"schools":"school")}${missing?`, dont <strong>${missing}${NB}sans référent</strong>`:", tous avec un référent"}.</p>
+  <div class="card"><table><tr><th>${vc("school")}</th><th>${vc("sector")}</th><th>Référent</th><th>Téléphone</th><th>Point de dépôt</th></tr>
   ${rows.map(x=>{const r=x.ref&&userById(x.ref),t=refPhone(x);return `<tr><td><a href="#" data-go="school" data-p="${x.id}">${esc(x.n)}</a></td><td>${secTag(x.s)}</td>
     <td>${r?esc(r.name)+(r.id===me.id?' <span class="small muted">(vous)</span>':""):'<span class="tag t-alert">À trouver</span>'}</td><td>${t?telLink(t):""}</td><td class="small">${esc(x.depot)}</td></tr>`;}).join("")}</table></div>`;
 };
 V.school=()=>{
-  const x=schoolById(param); if(!x) return `<p>Établissement introuvable.</p>`;
+  const x=schoolById(param); if(!x) return `<p>${vc("school")} introuvable.</p>`;
   const r=x.ref&&userById(x.ref), isRef=!!r&&r.id===me.id, canEdit=isMod()||isRef, t=refPhone(x);
   const nb=users.filter(u=>u.school===x.n&&u.role!=="pending").length;
   const consentBox=checked=>me.phone?`<label class="check"><input type="checkbox" name="consent" value="1" ${checked?"checked":""}> J'accepte que mon numéro (${esc(me.phone)}) soit visible par les membres validés du site.</label>`:`<p class="hint">Aucun numéro dans votre compte. Ajoutez-le dans <a href="#" data-go="account">Mon compte</a> si vous souhaitez l'afficher.</p>`;
   const sum=l=>`<summary style="cursor:pointer;font-weight:600;color:var(--accent)">${l}</summary>`;
   const box='class="card" style="margin:10px 0 0;background:var(--bg)"';
   const next=actions.filter(a=>!isPast(a)&&(a.sector===x.s||!a.sector)).sort((a,b)=>(a.date+(a.start||"")).localeCompare(b.date+(b.start||""))).slice(0,5);
-  return `<p><a href="#" data-go="schools">← Retour aux établissements</a></p>
+  return `<p><a href="#" data-go="schools">← Retour ${va("schools","au")}</a></p>
   <div class="card"><div class="row" style="gap:6px">${secTag(x.s)}<span class="small muted">${nb}${NB}membre${nb>1?"s":""} rattaché${nb>1?"s":""}</span></div>
     <h1 style="margin-top:6px">${esc(x.n)}</h1>
     <dl class="fiche"><dt>Référent</dt><dd>${r?esc(r.name)+(isRef?' <span class="small muted">(vous)</span>':"")+(t?" – "+telLink(t):isRef?"":' <span class="small muted">(numéro non communiqué)</span>'):'<span class="tag t-alert">À trouver</span>'}</dd>
       <dt>Point de dépôt</dt><dd>${x.depot?esc(x.depot):'<span class="muted">Non renseigné</span>'}</dd>
       <dt>Notes</dt><dd>${x.notes?esc(x.notes).replace(/\n/g,"<br>"):'<span class="muted">Aucune</span>'}</dd></dl>
     ${x.upd?`<p class="small muted">Fiche mise à jour le ${esc(longDate(x.upd).replace(/\.$/,""))}.</p>`:""}
-    ${!r?`<form id="devenirf" ${box}><p style="margin-top:0"><strong>Cet établissement n'a pas encore de référent.</strong> Le référent relaie les actions auprès de l'établissement et tient la fiche à jour.</p>${consentBox(false)}
+    ${!r?`<form id="devenirf" ${box}><p style="margin-top:0"><strong>${vac("school","ce")} n'a pas encore de référent.</strong> Le référent relaie les actions auprès ${va("school","du")} et tient la fiche à jour.</p>${consentBox(false)}
       <div class="row" style="margin-top:10px"><button class="primary" type="submit">Je deviens référent</button></div></form>`:""}
     ${isRef?`<details style="margin-top:12px" ${x.consent?"":"open"}>${sum("Mon numéro sur la fiche")}<form id="consentf" ${box}>${consentBox(x.consent)}${me.phone?`<div class="row" style="margin-top:10px"><button type="submit">Enregistrer</button></div>`:""}</form></details>`:""}
     ${canEdit?`<details style="margin-top:12px">${sum("Modifier le point de dépôt et les notes")}<form id="fichef" ${box}>
@@ -564,12 +600,12 @@ V.school=()=>{
       <div class="row" style="margin-top:10px"><button class="primary" type="submit">Enregistrer</button></div></form></details>`:""}
     ${isMod()?`<details style="margin-top:12px">${sum(r?"Changer de référent":"Nommer un référent")}<form id="nommerf" ${box}><label>Référent</label>
       <select name="u"><option value="0">Aucun référent</option>${SECTORS.concat([""]).map(sec=>{const list=users.filter(u=>u.role!=="pending"&&sectorOf(u.school)===sec).sort((a,b)=>a.name.localeCompare(b.name,"fr"));
-        return list.length?`<optgroup label="${sec?"Secteur "+esc(sec):"Sans secteur"}">${list.map(u=>`<option value="${u.id}" ${u.id===x.ref?"selected":""}>${esc(u.name)}</option>`).join("")}</optgroup>`:"";}).join("")}</select>
+        return list.length?`<optgroup label="${sec?vc("sector")+" "+esc(sec):"Sans "+vw("sector")}">${list.map(u=>`<option value="${u.id}" ${u.id===x.ref?"selected":""}>${esc(u.name)}</option>`).join("")}</optgroup>`:"";}).join("")}</select>
       <p class="hint">La personne nommée est prévenue par e-mail. Son numéro n'est affiché qu'après son propre accord.</p>
       <div class="row" style="margin-top:10px"><button type="submit">Enregistrer</button></div></form></details>`:""}
     ${isRef?`<p style="margin-top:12px"><button class="link" data-act="quitref">Ne plus être référent</button></p>`:""}
   </div>
-  <h2>Prochaines actions du secteur</h2>${next.length?next.map(actionCard).join(""):`<p class="muted">Aucune action à venir.</p>`}`;
+  <h2>Prochaines actions ${va("sector","du")}</h2>${next.length?next.map(actionCard).join(""):`<p class="muted">Aucune action à venir.</p>`}`;
 };
 let kitDocs=[
   {id:1,title:"Affiche de la mobilisation",kind:"Affiche",sector:"",desc:"A3 couleur, recto seul.",type:"PDF",size:"1,2 Mo",url:"",by:"Nadia B.",date:addDays(-3)},
@@ -582,25 +618,24 @@ let kitSector=null;
 V.kit=()=>{
   const sec=kitSector===null?sectorOf(me.school):kitSector, KINDS=["Affiche","Flyer","Autre"];
   const docs=kitDocs.filter(d=>!sec||!d.sector||d.sector===sec).sort((a,b)=>KINDS.indexOf(a.kind)-KINDS.indexOf(b.kind)||b.date.localeCompare(a.date));
-  return `<h1>Kit de mobilisation</h1><p class="muted small">Affiches et flyers prêts à imprimer, déposés par les responsables de secteur. Ces fichiers ne sont accessibles qu'aux membres connectés.</p>
-  <div class="filters"><label class="small">Secteur${NB}: <select id="kitsec"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===sec?"selected":""}>${s}</option>`).join("")}</select></label></div>
+  return `<h1>Kit de mobilisation</h1><p class="muted small">Affiches et flyers prêts à imprimer, déposés par les responsables de ${vw("sector")}. Ces fichiers ne sont accessibles qu'aux membres connectés.</p>
+  <div class="filters"><label class="small">${vc("sector")}${NB}: <select id="kitsec"><option value="">Tous</option>${SECTORS.map(s=>`<option ${s===sec?"selected":""}>${s}</option>`).join("")}</select></label></div>
   ${isMod()?`<details class="card"><summary style="cursor:pointer"><strong>Déposer une affiche ou un flyer</strong></summary><form id="kitf" style="margin-top:10px">
     <label>Fichier</label><input name="file" type="file" required accept="application/pdf,image/png,image/jpeg,image/webp"><p class="hint">PDF de préférence pour l'impression, ou image PNG, JPEG ou WebP. 20${NB}Mo au plus.</p>
     <div class="row"><div style="flex:1;min-width:160px"><label>Titre</label><input name="title" placeholder="Repris du nom du fichier si vide"></div><div><label>Type</label><select name="kind">${KINDS.map(k=>`<option>${k}</option>`).join("")}</select></div></div>
-    <label>Secteur</label><select name="sector"><option value="">Tous secteurs</option>${SECTORS.map(s=>`<option>${s}</option>`).join("")}</select>
+    <label>${vc("sector")}</label><select name="sector"><option value="">${vac("sector","tous")}</option>${SECTORS.map(s=>`<option>${s}</option>`).join("")}</select>
     <label>Consignes d'impression (facultatif)</label><input name="desc" placeholder="A3 couleur, recto seul, 50 exemplaires par école…">
     <p class="hint">Pas de photo ni de dessin d'enfant sans l'accord écrit des parents, et aucun logo d'institution.</p>
     <div class="row" style="margin-top:10px"><button class="primary" type="submit">Déposer</button></div></form></details>`:""}
   ${docs.length?`<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px">${docs.map(d=>`<div class="card" style="margin:0;display:flex;flex-direction:column;gap:6px">
     <div style="display:flex;align-items:center;justify-content:center;height:220px;background:var(--bg);border:1px solid var(--line);border-radius:8px;overflow:hidden;color:var(--muted);font-weight:700;font-size:1.4rem">${d.img?`<img src="${d.url}" alt="" style="max-width:100%;max-height:100%;object-fit:contain">`:d.type}</div>
-    <div class="row" style="gap:6px"><span class="tag t-type">${esc(d.kind)}</span>${secTag(d.sector)||'<span class="tag t-type">Tous secteurs</span>'}</div>
+    <div class="row" style="gap:6px"><span class="tag t-type">${esc(d.kind)}</span>${secTag(d.sector)||`<span class="tag t-type">${vac("sector","tous")}</span>`}</div>
     <h3 style="margin:4px 0 0;font-size:1rem">${esc(d.title)}</h3>${d.desc?`<p class="small" style="margin:0">${esc(d.desc)}</p>`:""}
     <p class="small muted" style="margin:0">${d.type} · ${d.size} · ${esc(longDate(d.date))} · ${esc(d.by)}</p>
-    <div class="row" style="margin-top:auto"><button class="primary" data-act="kitdl" data-k="${d.id}">Télécharger</button>${isMod()?`<button class="link" data-act="kitdel" data-k="${d.id}">Supprimer</button>`:""}</div></div>`).join("")}</div>`:`<p class="muted">Aucun document pour ce secteur pour le moment.</p>`}`;
+    <div class="row" style="margin-top:auto"><button class="primary" data-act="kitdl" data-k="${d.id}">Télécharger</button>${isMod()?`<button class="link" data-act="kitdel" data-k="${d.id}">Supprimer</button>`:""}</div></div>`).join("")}</div>`:`<p class="muted">Aucun document pour ${va("sector","ce")} pour le moment.</p>`}`;
 };
 V.privacy=()=>`<p><a href="#" data-go="${isMember()?"list":"login"}">← Retour</a></p><div class="card"><h1>Confidentialité et mentions légales</h1>
-  <p class="muted small">Texte à compléter et à faire valider par un juriste.</p>
-  <h2>Données collectées</h2><p>Nom, adresse e-mail, établissement, téléphone si vous le renseignez, actions proposées et disponibilités. Le numéro d'un proposant n'est affiché aux membres validés qu'avec son accord, de même que celui du référent d'un établissement, qui peut retirer cet accord à tout moment. Aucun mot de passe n'est enregistré&nbsp;: la connexion se fait par un code envoyé par e-mail.</p>
+  <h2>Données collectées</h2><p>Nom, adresse e-mail, ${vw("school")}, téléphone si vous le renseignez, actions proposées et disponibilités. Le numéro d'un proposant n'est affiché aux membres validés qu'avec son accord, de même que celui du référent ${va("school","dun")}, qui peut retirer cet accord à tout moment. Aucun mot de passe n'est enregistré&nbsp;: la connexion se fait par un code envoyé par e-mail.</p>
   <h2>Finalité et conservation</h2><p>Organiser les actions du collectif. Les actions passées sont supprimées au bout de 90${NB}jours&nbsp;; votre compte peut être supprimé à tout moment depuis «${NB}Mon compte${NB}».</p>
   <h2>Responsable de la publication et hébergeur</h2><p>[Nom du responsable de la publication] – [contact]. Hébergement&nbsp;: [hébergeur, adresse].</p></div>`;
 
@@ -626,7 +661,7 @@ function render(){
   if(view==="admin" && !isMod()) view="list";
   if(view==="settings" && !isAdmin()) view="list";
   if(view!=="new") prefill=null;
-  const noSchool=isMember()&&!me.school&&view!=="account"?`<div class="alert"><strong>Votre établissement de rattachement n'est pas précisé.</strong> Sans établissement, vous n'êtes rattaché(e) à aucun secteur, et les responsables ne savent pas à quelles actions vous associer. <a href="#" data-go="account">Choisir mon établissement</a></div>`:"";
+  const noSchool=isMember()&&!me.school&&view!=="account"?`<div class="alert"><strong>Votre ${vw("school")} de rattachement n'est pas précisé${Wf("school")?"e":""}.</strong> Sans ${vw("school")}, vous n'êtes rattaché(e) à ${va("sector","aucun")}, et les responsables ne savent pas à quelles actions vous associer. <a href="#" data-go="account">Choisir ${va("school","mon")}</a></div>`:"";
   document.getElementById("main").innerHTML=noSchool+(V[view]||V.list)();
   stackTables(document.getElementById("main"));
   header();
@@ -656,20 +691,21 @@ function render(){
     prefill=null;toast(dates.length>1?dates.length+" actions publiées":"Action publiée");go("detail",first);});
   on("acc",v=>{if(v.first!==undefined){const f=(v.first||"").trim(),l=(v.last||"").trim();if(!f||!l){toast("Indiquez votre prénom et votre nom");return;}me.first=f;me.last=l;me.name=pubName(f,l);actions.forEach(a=>{if(a.by===me.id)a.name=me.name;});}if(v.phone!==undefined)me.phone=v.phone;me.school=v.school;
     if("n_inscrits" in v||document.querySelector('[name="n_inscrits"]')) me.notif={inscrits:!!v.n_inscrits,changes:!!v.n_changes,rappel:!!v.n_rappel};
-    if(view==="pending"&&v.school){const mods=users.filter(u=>u.role==="moderator"&&sectorOf(u.school)===sectorOf(v.school));mods.forEach(m=>sendMail(m,"Nouveau compte à valider : "+me.name,me.name+" ("+me.email+") attend la validation de son compte pour l'établissement "+v.school+".\n"+SITE+"/moderation"));}
+    if(view==="pending"&&v.school){const mods=users.filter(u=>u.role==="moderator"&&sectorOf(u.school)===sectorOf(v.school));mods.forEach(m=>sendMail(m,"Nouveau compte à valider : "+me.name,me.name+" ("+me.email+") attend la validation de son compte pour "+Wa("school","le")+" "+v.school+".\n"+SITE+"/moderation"));}
     toast("Enregistré");go(view==="welcome"?"list":view);});
   on("msgf",v=>{const a=actions.find(x=>x.id===param);const r=avail.find(x=>x.a===a.id&&x.u===me.id);const c=(v.c||"").trim();
     if(r&&c!==(r.c||"")){r.c=c;const p=userById(a.by);if(p&&p.id!==me.id&&p.notif.inscrits)sendMail(p,"Message de "+me.name+" : "+a.title,me.name+(c?" a modifié son message :\n« "+c+" »":" a retiré son message.")+"\n\n"+resume(a));}
     toast(c?"Message enregistré et transmis au responsable":"Message retiré");render();});
   on("transf",v=>{if(!v.u)return;const a=actions.find(x=>x.id===param);const to=userById(Number(v.u));transfer(a,to);toast("Responsabilité transférée à "+to.name);render();});
   const sx=()=>schoolById(param), today=()=>addDays(0);
-  on("devenirf",v=>{const x=sx();if(x.ref){toast("Cet établissement a déjà un référent");render();return;}x.ref=me.id;x.consent=!!v.consent&&!!me.phone;x.upd=today();toast("Vous êtes maintenant référent de "+x.n);render();});
+  on("devenirf",v=>{const x=sx();if(x.ref){toast(ucf(Wa("school","ce"))+" a déjà un référent");render();return;}x.ref=me.id;x.consent=!!v.consent&&!!me.phone;x.upd=today();toast("Vous êtes maintenant référent de "+x.n);render();});
   on("consentf",v=>{const x=sx();x.consent=!!v.consent&&!!me.phone;toast(x.consent?"Votre numéro est affiché sur la fiche":"Votre numéro n'est plus affiché");render();});
   on("fichef",v=>{const x=sx();x.depot=(v.depot||"").trim();x.notes=(v.notes||"").trim();x.upd=today();toast("Fiche enregistrée");render();});
   on("nommerf",v=>{const x=sx(),id=Number(v.u);if(id===x.ref){render();return;}x.ref=id||null;x.consent=false;x.upd=today();
     if(!id){toast("Référent retiré");render();return;}const to=userById(id);
     if(to.id!==me.id){sendMail(to,"Vous êtes référent : "+x.n,"Bonjour "+to.name+",\n\n"+me.name+" vous a nommé(e) référent de "+x.n+" ("+x.s+").\n\nVotre numéro de téléphone n'est pas affiché sur la fiche. Pour le rendre visible des membres validés, ouvrez la fiche et cochez la case prévue :\n"+SITE+"/index.php?p=etablissement&id="+x.id+"\n\nSi vous ne souhaitez pas être référent, vous pouvez vous retirer depuis cette même page.");toast(to.name+" est référent et en est prévenu(e) par e-mail");}
     else toast("Vous êtes maintenant référent de "+x.n);render();});
+  on("vocf",v=>{const t=x=>(x||"").trim().slice(0,40);voc={school:t(v.school),schools:t(v.schools),sector:t(v.sector),sectors:t(v.sectors),school_fem:!!v.school_fem,sector_fem:!!v.sector_fem};toast("Vocabulaire enregistré");render();});
   on("namef",v=>{siteName=(v.n||"").trim()||"Actions militantes";applyBrand();toast("Nom du site enregistré");render();});
   const lf=document.getElementById("logofile"); if(lf) lf.onchange=()=>{const f=lf.files[0]; if(!f) return;
     if(!["image/png","image/jpeg","image/webp"].includes(f.type)||f.size>2*1024*1024){toast("Choisissez une image PNG, JPEG ou WebP de 2 Mo au plus");return;}
@@ -681,19 +717,19 @@ function render(){
     const size=file.size>=1048576?(file.size/1048576).toFixed(1).replace(".",",")+NB+"Mo":Math.max(1,Math.round(file.size/1024))+NB+"Ko";
     kitDocs.push({id:Math.max(0,...kitDocs.map(d=>d.id))+1,title:(v.title||"").trim()||file.name.replace(/\.[^.]+$/,""),kind:v.kind,sector:v.sector,desc:(v.desc||"").trim(),type:ok,size,url:URL.createObjectURL(file),img:ok!=="PDF",by:me.name,date:addDays(0)});
     toast("Document ajouté au kit");render();});
-  on("secf",v=>{const s=v.s.trim();if(s&&!SECTORS.includes(s)){SECTORS.push(s);invites[s]={token:token(),since:addDays(0),used:0};toast("Secteur ajouté, avec son lien d'invitation");}render();});
-  on("schf",v=>{const n=v.n.trim();if(n&&!schools.some(x=>x.n===n)){schools.push({n,s:v.s,id:Math.max(0,...schools.map(x=>x.id))+1,ref:null,consent:false,depot:"",notes:"",upd:""});toast("Établissement ajouté");}render();});
+  on("secf",v=>{const s=v.s.trim();if(s&&!SECTORS.includes(s)){SECTORS.push(s);invites[s]={token:token(),since:addDays(0),used:0};toast(Wc("sector")+" ajouté"+(Wf("sector")?"e":"")+", avec son lien d'invitation");}render();});
+  on("schf",v=>{const n=v.n.trim();if(n&&!schools.some(x=>x.n===n)){schools.push({n,s:v.s,id:Math.max(0,...schools.map(x=>x.id))+1,ref:null,consent:false,depot:"",notes:"",upd:""});toast(Wc("school")+" ajouté"+(Wf("school")?"e":""));}render();});
   on("typef",v=>{const t=v.t.trim();if(t&&!TYPES.includes(t)){TYPES.push(t);toast("Type ajouté");}render();});
   const sch=document.getElementById("sel-school"), hint=document.getElementById("sec-hint");
-  if(sch&&hint) sch.onchange=()=>{hint.innerHTML=sch.value?"Secteur"+NB+": "+secTag(sectorOf(sch.value)):"Le secteur sera déduit de l'établissement.";};
+  if(sch&&hint) sch.onchange=()=>{hint.innerHTML=sch.value?vc("sector")+NB+": "+secTag(sectorOf(sch.value)):esc(deduitTxt()+".");};
   document.querySelectorAll('select[data-act="role"]').forEach(s=>s.onchange=()=>{userById(Number(s.dataset.u)).role=s.value;toast("Rôle modifié");});
   document.querySelectorAll("form.namefix").forEach(f=>f.onsubmit=e=>{e.preventDefault();const u=userById(Number(f.dataset.u)),fd=new FormData(f),fi=fd.get("first").trim(),la=fd.get("last").trim();if(!fi||!la)return;
     u.first=fi;u.last=la;u.name=pubName(fi,la);actions.forEach(a=>{if(a.by===u.id)a.name=u.name;});toast("Nom corrigé : "+fi+" "+la+" (affiché « "+u.name+" » aux membres)");render();});
   document.querySelectorAll("form.renf").forEach(f=>f.onsubmit=e=>{e.preventDefault();const x=schoolById(Number(f.dataset.id)),n=new FormData(f).get("n").trim();
     if(!n||n===x.n){render();return;} if(schools.some(y=>y.n===n)){toast("Ce nom existe déjà");return;}
-    users.forEach(u=>{if(u.school===x.n)u.school=n;}); x.n=n; toast("Établissement renommé : "+n); render();});
-  document.querySelectorAll('select[data-act="usersch"]').forEach(s=>s.onchange=()=>{const u=userById(Number(s.dataset.u));u.school=s.value;toast(u.name+(s.value?" est rattaché(e) à "+s.value+" (secteur "+sectorOf(s.value)+")":" n'est plus rattaché(e) à un établissement"));render();});
-  document.querySelectorAll('select[data-act="schsec"]').forEach(s=>s.onchange=()=>{schools.find(x=>x.n===s.dataset.n).s=s.value;toast("Établissement déplacé en "+s.value);render();});
+    users.forEach(u=>{if(u.school===x.n)u.school=n;}); x.n=n; toast(Wc("school")+" renommé"+(Wf("school")?"e":"")+" : "+n); render();});
+  document.querySelectorAll('select[data-act="usersch"]').forEach(s=>s.onchange=()=>{const u=userById(Number(s.dataset.u));u.school=s.value;toast(u.name+(s.value?" est rattaché(e) à "+s.value+" ("+W("sector")+" "+sectorOf(s.value)+")":" n'est plus rattaché(e) à "+Wa("school","un")));render();});
+  document.querySelectorAll('select[data-act="schsec"]').forEach(s=>s.onchange=()=>{schools.find(x=>x.n===s.dataset.n).s=s.value;toast(Wc("school")+" déplacé"+(Wf("school")?"e":"")+" en "+s.value);render();});
 }
 const confirmState={};
 const confirmClick=(b,key,label)=>{if(confirmState[key]){delete confirmState[key];return true;}confirmState[key]=1;b.textContent=label;setTimeout(()=>{delete confirmState[key];},5000);return false;};
@@ -701,7 +737,7 @@ document.addEventListener("click",e=>{
   const g=e.target.closest("[data-go]"); if(g){e.preventDefault();if(g.dataset.go==="new")prefill=null;go(g.dataset.go,g.dataset.p?Number(g.dataset.p):null);return;}
   const b=e.target.closest("[data-act]"); if(!b||b.tagName==="SELECT") return;
   const act=b.dataset.act, aid=Number(b.dataset.a), a=actions.find(x=>x.id===aid);
-  if(act==="invite"){pendingInvite=b.dataset.s;me=null;flash={};go("login");toast("Lien d'invitation du secteur "+b.dataset.s+" ouvert");return;}
+  if(act==="invite"){pendingInvite=b.dataset.s;me=null;flash={};go("login");toast("Lien d'invitation "+Wa("sector","du")+" "+b.dataset.s+" ouvert");return;}
   if(act==="as"){me=userById(Number(b.dataset.u));pendingInvite=null;go(me.role==="pending"?"pending":"list");return;}
   if(act==="logout"){me=null;pendingInvite=null;go("login");return;}
   if(act==="resend"){otp.code=String(Math.floor(100000+Math.random()*900000));otp.exp=Date.now()+10*60000;otp.tries=0;flash={};toast("Nouveau code envoyé");render();return;}
@@ -730,10 +766,10 @@ document.addEventListener("click",e=>{
   if(act==="refuse"){users=users.filter(u=>u.id!==Number(b.dataset.u));toast("Compte refusé");render();return;}
   if(act==="block"){if(!confirmClick(b,"block"+b.dataset.u,"Confirmer"))return;userById(Number(b.dataset.u)).role="pending";schools.forEach(x=>{if(x.ref===Number(b.dataset.u)){x.ref=null;x.consent=false;}});toast("Accès retiré : compte remis en attente");render();return;}
   if(act==="csv"){toast("Démonstration : pas de téléchargement ici.");return;}
-  if(act==="copyinv"){try{navigator.clipboard.writeText(inviteUrl(b.dataset.s)).then(()=>toast("Lien copié – à partager uniquement dans le groupe WhatsApp du secteur"),()=>toast("Copie impossible ici"));}catch(err){toast("Copie impossible ici");}return;}
-  if(act==="resetinv"){if(!confirmClick(b,"reset"+b.dataset.s,"Confirmer : l'ancien lien ne marchera plus"))return;invites[b.dataset.s]={token:token(),since:addDays(0),used:0};toast("Nouveau lien créé pour "+b.dataset.s+" : partagez-le dans le groupe du secteur");render();return;}
-  if(act==="delsec"){SECTORS=SECTORS.filter(s=>s!==b.dataset.s);delete invites[b.dataset.s];toast("Secteur supprimé");render();return;}
-  if(act==="delsch"){schools=schools.filter(x=>x.n!==b.dataset.n);toast("Établissement supprimé");render();return;}
+  if(act==="copyinv"){try{navigator.clipboard.writeText(inviteUrl(b.dataset.s)).then(()=>toast("Lien copié – à partager uniquement dans le groupe WhatsApp "+Wa("sector","du")),()=>toast("Copie impossible ici"));}catch(err){toast("Copie impossible ici");}return;}
+  if(act==="resetinv"){if(!confirmClick(b,"reset"+b.dataset.s,"Confirmer : l'ancien lien ne marchera plus"))return;invites[b.dataset.s]={token:token(),since:addDays(0),used:0};toast("Nouveau lien créé pour "+b.dataset.s+" : partagez-le dans le groupe "+Wa("sector","du"));render();return;}
+  if(act==="delsec"){SECTORS=SECTORS.filter(s=>s!==b.dataset.s);delete invites[b.dataset.s];toast(Wc("sector")+" supprimé"+(Wf("sector")?"e":""));render();return;}
+  if(act==="delsch"){schools=schools.filter(x=>x.n!==b.dataset.n);toast(Wc("school")+" supprimé"+(Wf("school")?"e":""));render();return;}
   if(act==="deltype"){TYPES=TYPES.filter(t=>t!==b.dataset.t);toast("Type retiré (les actions existantes le gardent)");render();return;}
   if(act==="delme"){if(!confirmClick(b,"delme","Confirmer la suppression"))return;
     users=users.filter(u=>u.id!==me.id);avail=avail.filter(x=>x.u!==me.id);actions=actions.filter(x=>x.by!==me.id);me=null;toast("Compte supprimé");go("login");return;}
