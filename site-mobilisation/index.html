@@ -581,12 +581,12 @@ V.settings=()=>`<h1>Paramètres</h1><p class="muted">Réservé aux administrateu
   <div class="card"><h2>Suivi de la mobilisation (carte)</h2>
     <form id="mapsetf"><div class="grid2">
       <div><label>Personnes touchées par affiche</label><input name="aff" type="number" min="1" max="1000" required value="${mapAff}"></div>
-      <div><label>Effacement complet au bout de (jours)</label><input name="fade" type="number" min="1" max="365" required value="${mapFade}"></div>
+      <div><label>Période affichée par défaut (jours)</label><input name="fade" type="number" min="1" max="365" required value="${mapFade}"></div>
       <div><label>Rouge à partir de (personnes touchées par hectare)</label><input name="red" type="number" min="1" max="100000" required value="${mapRed}"></div>
       <div><label>Taille des ronds selon le nombre</label><select name="root">${[[2,"Racine carrée (grandit vite)"],[3,"Racine cubique"],[4,"Racine quatrième"],[0,"Logarithme (grandit très lentement)"]].map(([k,l])=>`<option value="${k}" ${k===mapRoot?"selected":""}>${l}</option>`).join("")}</select></div>
       <div><label>Échelle des couleurs</label><select name="log"><option value="1" ${mapLog?"selected":""}>Logarithmique (du bleu à 1/100 du seuil au rouge au seuil)</option><option value="0" ${mapLog?"":"selected"}>Linéaire (proportionnelle à la densité)</option></select></div>
       <div><label>Rayon d'un rond de 100 personnes (mètres)</label><input name="r100" type="number" min="20" max="2000" required value="${mapR100}"></div></div>
-    <p class="hint">Chaque déclaration est un rond, un peu plus grand quand elle a touché plus de monde, qui rétrécit chaque jour jusqu'à disparaître. La couleur montre la densité de personnes touchées : chaque rond est plus dense au centre, et les densités des ronds qui se recouvrent s'additionnent.</p>
+    <p class="hint">Chaque déclaration est un rond, un peu plus grand quand elle a touché plus de monde, qui rétrécit chaque jour jusqu'à disparaître à la fin de la période affichée. Sur la carte, chacun peut choisir une autre période (du… au…) ; sa durée remplace alors la valeur par défaut. La couleur montre la densité de personnes touchées : chaque rond est plus dense au centre, et les densités des ronds qui se recouvrent s'additionnent.</p>
     <div class="row" style="margin-top:10px"><button class="primary" type="submit">Enregistrer</button></div></form></div>
   <div class="card"><h2>Liens d'invitation</h2>
     <div class="alert"><strong>Attention.</strong> Toute personne qui ouvre un lien d'invitation obtient un compte validé, sans contrôle d'un responsable. Ne le partagez que dans le groupe WhatsApp ${va("sector","du")}, jamais sur un tract, une affiche ou un réseau social. S'il circule au-delà, réinitialisez-le&nbsp;: l'ancien lien cesse aussitôt de fonctionner, et les comptes déjà créés restent actifs (vous pouvez leur retirer l'accès dans Modération).</div>
@@ -681,7 +681,8 @@ V.kit=()=>{
 };
 // ---------- carte des tractages et affichages ----------
 // Chaque déclaration est un rond. Son « poids » est le nombre de personnes touchées (tracts distribués ; une affiche
-// compte pour mapAff personnes), qui baisse chaque jour jusqu'à 0 au bout de mapFade jours. Le rayon suit la racine
+// compte pour mapAff personnes), qui baisse de 1 (dernier jour de la fenêtre de temps choisie) jusqu'à 0 au-delà du premier ;
+// sans choix, la fenêtre couvre les mapFade derniers jours. Le rayon suit la racine
 // mapRoot-ième du poids (un rond de 100 personnes a un rayon de mapR100 mètres) : un gros nombre ne fait pas un rond géant.
 // Le poids est réparti dans le rond, plus dense au centre (densité ∝ 1 − (distance / rayon)²). Les densités des ronds
 // qui se recouvrent s'additionnent ; la couleur va du bleu au rouge, rouge à partir de mapRed personnes par hectare.
@@ -712,16 +713,24 @@ let drops=(()=>{
   out.push({id:out.length+1,type:"Affichage",lat:48.8366,lng:2.3352,date:addDays(-6),n:18,place:"Rue du Parc",sector:"Nord",by:3,note:"",action:7});
   out.push({id:out.length+1,type:"Événement public",lat:48.8335,lng:2.3270,date:addDays(-4),n:350,place:"Place de la mairie",sector:"",by:4,note:""});
   return out;})();
+let mapFrom="", mapTo=""; // fenêtre de temps choisie sur la carte ("" = par défaut)
 let mapLink=null, mapType="", mapSector="", mapView=null, mapPick=null, mapDeclare=false, mapDots=true, mapObj=null;
 const ageOf=x=>Math.round((d(addDays(0))-d(x.date))/864e5);
-const fadeOf=x=>{const a=ageOf(x);return a<0||a>=mapFade?0:1-a/mapFade;};
+// Fenêtre de temps : [premier jour, dernier jour, nombre de jours], comme map_window() sur le site.
+const mapWin=()=>{const today=addDays(0),oldest=addDays(-Math.max(90,mapFade)),cl=(x,lo,hi)=>x<lo?lo:x>hi?hi:x,sh=(iso,n)=>{const x=d(iso);x.setDate(x.getDate()+n);return isoOf(x);};
+  let to=/^\d{4}-\d\d-\d\d$/.test(mapTo)?cl(mapTo,oldest,today):today;
+  let from=/^\d{4}-\d\d-\d\d$/.test(mapFrom)?cl(mapFrom,oldest,today):sh(to,1-mapFade);
+  if(from>to)[from,to]=[to,from];
+  from=[from,sh(to,-364),oldest].sort().pop();
+  return [from,to,Math.round((d(to)-d(from))/864e5)+1];};
+const fadeOf=x=>{const [,to,win]=mapWin(),a=Math.round((d(to)-d(x.date))/864e5);return a<0||a>=win?0:1-a/win;};
 const mapRows=()=>drops.filter(x=>(!mapType||x.type===mapType)&&(!mapSector||x.sector===mapSector)&&fadeOf(x)>0);
 const isDropType=t=>!!dropOf(t);
 const bilanActions=()=>actions.filter(a=>isDropType(a.type)&&a.status!=="cancelled"&&a.date<=addDays(0)&&a.date>=addDays(-90)).sort((a,b)=>b.date.localeCompare(a.date));
 const actionLink=x=>{const a=x.action&&actions.find(y=>y.id===x.action);return a?`<a href="#" data-go="detail" data-p="${a.id}">${esc(a.title)}</a>`:"";};
 const canDelDrop=x=>me&&(x.by===me.id||isMod());
 V.map=()=>{
-  const rows=mapRows(), tot=t=>rows.filter(x=>x.type===t).reduce((s,x)=>s+x.n,0), recent=rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,8);
+  const mw=mapWin(), rows=mapRows(), tot=t=>rows.filter(x=>x.type===t).reduce((s,x)=>s+x.n,0), recent=rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,8);
   const sel=(id,list,v,all)=>`<select id="${id}">${all!=null?`<option value="">${all}</option>`:""}${list.map(o=>{const [val,l]=Array.isArray(o)?o:[o,o];return `<option value="${esc(val)}" ${String(val)===String(v)?"selected":""}>${esc(l)}</option>`;}).join("")}</select>`;
   const lk=mapLink&&actions.find(a=>a.id===mapLink);
   const dt=mapDeclare?`<form id="dropf" class="card" style="background:var(--bg)">
@@ -744,11 +753,12 @@ V.map=()=>{
   <div class="filters">
     <label class="small">Type${NB}: ${sel("mtype",DROP_TYPES,mapType,"Tous")}</label>
     <label class="small">${vc("sector")}${NB}: ${sel("msec",SECTORS,mapSector,"Tous")}</label>
+    <span class="small" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">Du <input type="date" id="mfrom" value="${mw[0]}" max="${addDays(0)}" aria-label="Premier jour" style="width:auto;padding:4px 7px"> au <input type="date" id="mto" value="${mw[1]}" max="${addDays(0)}" aria-label="Dernier jour" style="width:auto;padding:4px 7px">${mapFrom||mapTo?` <a href="#" data-act="mwreset">Les ${mapFade}${NB}derniers jours</a>`:""}</span>
     <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="mdots" ${mapDots?"checked":""}> Détail des déclarations</label>
   </div>
   ${dt}
   <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div></div>
-  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""}${(!mapType||mapType==="Événement public")?` · ${tot("Événement public").toLocaleString("fr-FR")}${NB}personnes à des événements publics`:""} (sur ${mapFade}${NB}jours).</p>
+  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""}${(!mapType||mapType==="Événement public")?` · ${tot("Événement public").toLocaleString("fr-FR")}${NB}personnes à des événements publics`:""} (${mw[1]===addDays(0)?(mw[2]>1?`sur les ${mw[2]}${NB}derniers jours`:"aujourd'hui"):`du ${esc(longDate(mw[0]))} au ${esc(longDate(mw[1]))}, ${mw[2]}${NB}jour${mw[2]>1?"s":""}`}).</p>
   <h2>Dernières déclarations</h2>
   ${recent.length?`<table class="stack"><tr class="thead"><th>Date</th><th>Type</th><th>Nombre</th><th>Lieu</th><th>Par</th><th></th></tr>${recent.map(x=>`<tr><td data-label="Date">${esc(longDate(x.date))}</td><td data-label="Type">${typeEmoji(x.type)} ${esc(x.type)}</td><td data-label="Nombre">${x.n.toLocaleString("fr-FR")}${NB}${unitOf(x.type)[x.n>1?1:0].split(" ")[0]}</td><td data-label="Lieu"><a href="#" data-act="dropzoom" data-d="${x.id}">${esc(x.place||"Voir sur la carte")}</a> ${secTag(x.sector)}${x.action?`<div class="small muted">Action${NB}: ${actionLink(x)}</div>`:""}</td><td data-label="Par">${esc((userById(x.by)||{}).name||"")}</td><td>${canDelDrop(x)?`<button class="link small" data-act="dropdel" data-d="${x.id}">Supprimer</button>`:""}</td></tr>`).join("")}</table>`:`<p class="muted">Aucune déclaration ne correspond à ces filtres.</p>`}
   <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap. Recherche d'adresse${NB}: Géoplateforme (IGN), base adresse nationale. Une affiche compte pour ${mapAff}${NB}personnes touchées.${isAdmin()?` <a href="#" data-go="settings">Régler la carte</a>`:""}</p>`;
@@ -822,6 +832,7 @@ function initMap(){
     if(fadeOf(drops[drops.length-1])===0) toast("Déclaration enregistrée (trop ancienne pour la période affichée)"); else toast("Déclaration enregistrée");render();};
   const bind=(id,fn)=>{const x=document.getElementById(id);if(x)x.onchange=()=>{fn(x);render();};};
   bind("mtype",x=>mapType=x.value);bind("msec",x=>mapSector=x.value);bind("mdots",x=>mapDots=x.checked);
+  const mw=mapWin();bind("mfrom",x=>{mapFrom=x.value;mapTo=mw[1];});bind("mto",x=>{mapTo=x.value;mapFrom=mw[0];});
 }
 
 V.privacy=()=>`<p><a href="#" data-go="${isMember()?"list":"login"}">← Retour</a></p><div class="card"><h1>Confidentialité et mentions légales</h1>
@@ -1007,6 +1018,7 @@ document.addEventListener("click",e=>{
   if(act==="geoloc"){if(!navigator.geolocation){toast("Position non disponible sur cet appareil");return;}
     navigator.geolocation.getCurrentPosition(p=>initMap.setPick&&initMap.setPick(L.latLng(p.coords.latitude,p.coords.longitude)),()=>toast("Position refusée ou indisponible : touchez la carte"),{enableHighAccuracy:true,timeout:10000});return;}
   if(act==="dropzoom"){const x=drops.find(y=>y.id===Number(b.dataset.d));if(!x)return;mapView={c:L.latLng(x.lat,x.lng),z:16};if(view!=="map"){go("map");}else{mapObj.setView(mapView.c,16);try{window.scrollTo(0,0);}catch(e){}}return;}
+  if(act==="mwreset"){mapFrom=mapTo="";render();return;}
   if(act==="dropdel"){if(!confirmClick(b,"dropdel"+b.dataset.d,"Confirmer la suppression"))return;drops=drops.filter(x=>x.id!==Number(b.dataset.d));toast("Déclaration supprimée");render();return;}
   if(act==="kitdl"){const d=kitDocs.find(x=>x.id===Number(b.dataset.k)); if(d&&d.url&&!d.sample) window.open(d.url,"_blank"); else toast("Démonstration : sur le site réel, le fichier est téléchargé"); return;}
   if(act==="kitdel"){if(!confirmClick(b,"kitdel"+b.dataset.k,"Confirmer la suppression"))return;kitDocs=kitDocs.filter(x=>x.id!==Number(b.dataset.k));toast("Document supprimé");render();return;}
