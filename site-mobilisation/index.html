@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Démo – Site d'actions militantes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-title" content="Démo Actions">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -126,6 +131,9 @@
   .watermark{position:fixed;inset:0;pointer-events:none;z-index:4;overflow:hidden;display:flex;align-items:center;justify-content:center}
   .watermark span{font:700 clamp(90px,22vw,260px)/1 "Source Sans 3",system-ui,sans-serif;letter-spacing:.08em;color:var(--accent);opacity:.08;transform:rotate(-28deg);white-space:nowrap;user-select:none}
   @media print{.watermark span{opacity:.15}}
+  .install-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--info-soft,#dfecf5);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:.92rem}
+  .install-banner span{flex:1 1 220px}
+  [hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -225,7 +233,7 @@ const refOf=a=>a.ref||(a.ref=Array.from({length:12},()=>"0123456789abcdef"[Math.
 const actionUrl=a=>SITE+"/action/"+refOf(a);
 
 // ---------- e-mails simulés ----------
-function sendMail(u,subject,body){ if(!u) return; mails.unshift({to:u.email,name:u.name,subject,body,at:new Date()}); renderMailBtn(); }
+function sendMail(u,subject,body){ if(!u) return; mails.unshift({to:u.email,name:u.name,subject,body,at:new Date()}); renderMailBtn(); pwaNotify(u,subject,body); }
 function renderMailBtn(){ document.getElementById("mailbtn").textContent="E-mails envoyés ("+mails.length+")"; const box=document.getElementById("mailbox"); if(box.classList.contains("on")) renderMailbox(); }
 function renderMailbox(){
   document.getElementById("mailbox").innerHTML=`<div class="row"><h2 style="margin:0">E-mails envoyés</h2><span class="spacer"></span><button class="link" id="mailclose">Fermer</button></div>
@@ -515,11 +523,21 @@ V.account=()=>`<h1>Mon compte</h1><form id="acc" class="card">
   <label>Votre ${vw("school")}</label>${schoolSelect("school",me.school,"Non précisé"+(Wf("school")?"e":""))}
   <p class="hint" id="sec-hint">${me.school?`${vc("sector")}&nbsp;: ${secTag(sectorOf(me.school))}`:esc(deduitTxt()+".")}</p>
   <p class="small muted">Adresse de connexion&nbsp;: ${esc(me.email)}</p>
-  <h2 style="margin-top:18px">Recevoir un e-mail…</h2>
+  <h2 style="margin-top:18px">Me prévenir…</h2>
+  <p class="hint">Par e-mail, et aussi par une notification sur les appareils où vous l'avez activée (voir «${NB}Application et notifications${NB}» ci-dessous).</p>
   <label class="check"><input type="checkbox" name="n_inscrits" ${me.notif.inscrits?"checked":""}> quand quelqu'un s'inscrit à une action que j'ai proposée</label>
   <label class="check"><input type="checkbox" name="n_changes" ${me.notif.changes?"checked":""}> quand une action à laquelle je suis inscrit est modifiée ou annulée</label>
   <label class="check"><input type="checkbox" name="n_rappel" ${me.notif.rappel?"checked":""}> la veille d'une action à laquelle je suis inscrit (rappel)</label>
   <div class="row" style="margin-top:14px"><button class="primary" type="submit">Enregistrer</button></div></form>
+  <div class="card" id="appli"><h2>Application et notifications</h2>
+  <p class="small muted">Le site peut s'installer comme une application sur l'écran d'accueil du téléphone, sans passer par un magasin d'applications, et vous prévenir par une notification en plus des e-mails choisis ci-dessus.</p>
+  <h3 style="margin-top:14px">Installer l'application</h3>
+  <p class="small" id="pwa-install">Sur Android, dans Chrome${NB}: menu <strong>⋮</strong> puis «${NB}Installer l'application${NB}» (ou «${NB}Ajouter à l'écran d'accueil${NB}»). Sur iPhone, dans Safari${NB}: bouton Partager puis «${NB}Sur l'écran d'accueil${NB}».</p>
+  <div class="row" id="pwa-install-btn" hidden><button class="primary" type="button" data-pwa="install">Installer l'application</button></div>
+  <h3 style="margin-top:14px">Notifications sur cet appareil</h3>
+  <p class="small" id="pwa-push">…</p>
+  <div class="row" id="pwa-push-btns" hidden><button class="primary" type="button" data-pwa="on">Activer les notifications</button><button type="button" data-pwa="test">Envoyer une notification d'essai</button><button type="button" data-pwa="off">Désactiver sur cet appareil</button></div>
+  <p class="hint">Démonstration${NB}: les notifications sont produites par le téléphone lui-même, à chaque e-mail simulé (y compris ceux destinés aux autres membres). Sur le site réel, chacun ne reçoit que les siennes, envoyées par le serveur.</p></div>
   <div class="card"><h2>Supprimer mon compte</h2><p class="small muted">Vos disponibilités et les actions que vous avez proposées seront supprimées définitivement.</p>
   <button data-act="delme">Supprimer mon compte</button></div>`;
 V.admin=()=>{
@@ -844,7 +862,9 @@ function render(){
   if(view==="settings" && !isAdmin()) view="list";
   if(view!=="new") prefill=null;
   const noSchool=isMember()&&!me.school&&view!=="account"?`<div class="alert"><strong>Votre ${vw("school")} de rattachement n'est pas précisé${Wf("school")?"e":""}.</strong> Sans ${vw("school")}, vous n'êtes rattaché(e) à ${va("sector","aucun")}, et les responsables ne savent pas à quelles actions vous associer. <a href="#" data-go="account">Choisir ${va("school","mon")}</a></div>`:"";
-  document.getElementById("main").innerHTML=noSchool+(V[view]||V.list)();
+  const banner=isMember()&&pwa.prompt&&!pwa.standalone&&!pwa.later?`<div class="install-banner"><span>Installer le site comme une application sur ce téléphone${NB}?</span><button class="primary" type="button" data-pwa="install">Installer</button><button class="link" type="button" data-pwa="later">Plus tard</button></div>`:"";
+  document.getElementById("main").innerHTML=banner+noSchool+(V[view]||V.list)();
+  pwaRefresh();
   stackTables(document.getElementById("main"));
   if(view==="map") initMap(); else if(mapObj){mapObj.remove();mapObj=null;}
   header();
@@ -917,6 +937,44 @@ function render(){
 }
 const confirmState={};
 const confirmClick=(b,key,label)=>{if(confirmState[key]){delete confirmState[key];return true;}confirmState[key]=1;b.textContent=label;setTimeout(()=>{delete confirmState[key];},5000);return false;};
+// ---------- application installable et notifications (démonstration) ----------
+const pwa={prompt:null,later:false,on:false,reg:null,standalone:matchMedia("(display-mode: standalone)").matches||navigator.standalone===true};
+try{pwa.on=localStorage.getItem("demo-notif")==="1";}catch(e){}
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").then(()=>navigator.serviceWorker.ready).then(r=>{pwa.reg=r;pwaRefresh();}).catch(()=>{});}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();pwa.prompt=e;render();});
+window.addEventListener("appinstalled",()=>{pwa.prompt=null;toast("Application installée");render();});
+const isIos=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1);
+function pwaRefresh(){
+  const inst=document.getElementById("pwa-install"); if(!inst) return;
+  if(pwa.standalone) inst.textContent="Vous utilisez l'application installée.";
+  else if(pwa.prompt){inst.textContent="Ce navigateur peut installer le site comme une application : une icône sur l'écran d'accueil, sans barre d'adresse.";document.getElementById("pwa-install-btn").hidden=false;}
+  else if(isIos) inst.textContent="Sur iPhone ou iPad, dans Safari : touchez le bouton Partager, puis « Sur l'écran d'accueil ».";
+  const st=document.getElementById("pwa-push"), btns=document.getElementById("pwa-push-btns");
+  const ok=!!(pwa.reg&&"Notification" in window);
+  if(!ok){st.textContent=isIos&&!pwa.standalone?"Sur iPhone et iPad, les notifications ne fonctionnent qu'une fois le site installé sur l'écran d'accueil (iOS 16.4 ou plus récent).":"Ce navigateur ne permet pas les notifications. Essayez avec Chrome, Firefox, Edge ou Samsung Internet.";btns.hidden=true;return;}
+  if(Notification.permission==="denied"){st.textContent="Les notifications sont bloquées pour ce site. Autorisez-les dans les réglages du navigateur, puis rechargez la page.";btns.hidden=true;return;}
+  const on=pwa.on&&Notification.permission==="granted";
+  st.textContent=on?"Activées sur cet appareil : vous recevrez une notification en même temps que chaque e-mail.":"Pas encore activées sur cet appareil.";
+  btns.hidden=false;
+  btns.querySelector('[data-pwa="on"]').hidden=on; btns.querySelector('[data-pwa="test"]').hidden=!on; btns.querySelector('[data-pwa="off"]').hidden=!on;
+}
+function pwaShow(title,body){
+  if(!pwa.on||!pwa.reg||!("Notification" in window)||Notification.permission!=="granted") return;
+  pwa.reg.showNotification(title,{body,icon:"icons/icon-192.png",badge:"icons/badge-96.png",lang:"fr",tag:"demo-"+Date.now(),data:{url:location.href.split("#")[0]}}).catch(()=>{});
+}
+function pwaNotify(u,subject,body){
+  const first=String(body).split("\n\n")[0].replace(/\s+/g," ").trim();
+  pwaShow(subject,(u.id===(me&&me.id)?"":"Pour "+u.name+" · ")+(first.length>160?first.slice(0,157)+"…":first));
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-pwa]"); if(!b) return;
+  const what=b.dataset.pwa;
+  if(what==="install"&&pwa.prompt){pwa.prompt.prompt();pwa.prompt.userChoice.then(()=>{pwa.prompt=null;render();});}
+  if(what==="later"){pwa.later=true;render();}
+  if(what==="on") Notification.requestPermission().then(p=>{if(p!=="granted"){toast("Notifications non autorisées");pwaRefresh();return;}pwa.on=true;try{localStorage.setItem("demo-notif","1");}catch(e){}toast("Notifications activées");pwaRefresh();});
+  if(what==="off"){pwa.on=false;try{localStorage.removeItem("demo-notif");}catch(e){}toast("Notifications désactivées sur cet appareil");pwaRefresh();}
+  if(what==="test"){pwaShow("Notification d'essai","Les notifications fonctionnent sur cet appareil. Touchez-la pour ouvrir le site.");toast("Envoyée");}
+});
 document.addEventListener("click",e=>{
   const g=e.target.closest("[data-go]"); if(g){e.preventDefault();if(g.dataset.go==="new")prefill=null;go(g.dataset.go,g.dataset.p?Number(g.dataset.p):null);return;}
   const b=e.target.closest("[data-act]"); if(!b||b.tagName==="SELECT") return;
