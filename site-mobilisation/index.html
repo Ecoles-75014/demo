@@ -412,7 +412,7 @@ V.list=()=>{
     <label class="small">Type&nbsp;: <select id="ft"><option value="">Tous</option>${TYPES.map(s=>`<option ${s===fType?"selected":""}>${esc(s)}</option>`).join("")}</select></label>
   </div>${rows.length?rows.map(actionCard).join(""):`<p class="muted">Aucune action ne correspond à ces filtres.</p>`}`;
 };
-const typeEmoji=t=>{t=t.toLowerCase();for(const [k,e] of [["tract","📄"],["affich","📌"],["rassembl","✊"],["manif","✊"],["réunion","🗣️"],["concertation","🗣️"],["groupe de travail","🗣️"]]) if(t.includes(k)) return e; return "🔹";};
+const typeEmoji=t=>{t=t.toLowerCase();for(const [k,e] of [["tract","📄"],["affich","📌"],["rassembl","✊"],["manif","✊"],["événement","✊"],["réunion","🗣️"],["concertation","🗣️"],["groupe de travail","🗣️"]]) if(t.includes(k)) return e; return "🔹";};
 const ML_SHARE=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 function shareText(a,wa=true){const x=d(a.date),j=JOURS[x.getDay()],n=count(a),need=a.needed||0;
   const L=[typeEmoji(a.type)+" "+a.type.toUpperCase(),(wa?"*"+a.title+"*":a.title),"📅 "+j.charAt(0).toUpperCase()+j.slice(1)+" "+x.getDate()+NB+ML_SHARE[x.getMonth()]+", "+horaire(a),"📍 "+a.place];
@@ -440,7 +440,7 @@ V.detail=()=>{
     ${a.desc?`<p>${esc(a.desc)}</p>`:""}
     ${past?`<div class="note-past">Cette action ${cancelled?"était prévue":"a eu lieu"} le ${esc(longDate(a.date))}. Les inscriptions sont closes.</div>`:""}
     ${cancelled&&a.cancelMsg?`<div class="alert">Message du responsable&nbsp;: ${esc(a.cancelMsg)}</div>`:""}
-    ${!cancelled&&isDropType(a.type)&&a.date<=addDays(0)?(()=>{const ds=drops.filter(x=>x.action===a.id),n=ds.reduce((t,x)=>t+x.n,0),u=unitOf(a.type);
+    ${!cancelled&&isDropType(a.type)&&a.date<=addDays(0)?(()=>{const ds=drops.filter(x=>x.action===a.id),n=ds.reduce((t,x)=>t+x.n,0),u=unitOf(DROP_OF[a.type]);
       return `<h2>Bilan sur la carte</h2><p>${ds.length?`${n.toLocaleString("fr-FR")}${NB}${n>1?u[1]:u[0]} déclaré${n>1?"s":""} (${ds.length}${NB}point${ds.length>1?"s":""}). <a href="#" data-act="dropzoom" data-d="${ds[0].id}">Voir sur la carte</a>`:`<span class="muted">Pas encore de bilan déclaré.</span>`}</p>
       <div class="row"><button ${ds.length?"":`class="primary"`} data-act="dropfor" data-a="${a.id}">${ds.length?"Ajouter un point":"Déclarer le bilan sur la carte"}</button></div>`;})():""}
     <h2>Responsable</h2>
@@ -669,8 +669,11 @@ V.kit=()=>{
 let mapAff=10, mapFade=21, mapRed=80, mapR100=180, mapRoot=0, mapLog=false; // mapRoot 0 = taille logarithmique ; mapLog : couleurs en échelle log
 const weightOf=x=>peopleOf(x)*fadeOf(x);
 const radiusOf=x=>{const w=weightOf(x);return mapRoot?mapR100*Math.pow(w/100,1/mapRoot):mapR100*Math.max(.15,1+.5*Math.log10(Math.max(w,1e-3)/100));}; // en mètres
-const DROP_TYPES=["Tractage","Affichage"];
-const unitOf=t=>t==="Affichage"?["affiche","affiches posées"]:["tract","tracts distribués"];
+const DROP_TYPES=["Tractage","Affichage","Événement public"];
+// Actions du site dont on peut déclarer le bilan sur la carte, et type de déclaration correspondant.
+const DROP_OF={"Tractage":"Tractage","Affichage":"Affichage","Rassemblement":"Événement public"};
+const unitOf=t=>t==="Affichage"?["affiche","affiches posées"]:t==="Événement public"?["personne","personnes présentes"]:["tract","tracts distribués"];
+const nLabel=t=>"Nombre "+(t==="Affichage"?"d'affiches posées":t==="Événement public"?"de personnes présentes":"de tracts distribués");
 const peopleOf=x=>x.type==="Affichage"?x.n*mapAff:x.n;
 let drops=(()=>{
   // Données fictives autour de Paris 14e, sur les 80 derniers jours.
@@ -687,12 +690,13 @@ let drops=(()=>{
         n:t==="Tractage"?50+Math.round(rnd()*35)*10:5+Math.round(rnd()*25),place,sector:sec,by:by[(k+i)%by.length],note:""});}});
   out.push({id:out.length+1,type:"Tractage",lat:48.8341,lng:2.3183,date:addDays(-3),n:320,place:"Devant l'école du Moulin",sector:"Sud",by:2,note:"",action:6});
   out.push({id:out.length+1,type:"Affichage",lat:48.8366,lng:2.3352,date:addDays(-6),n:18,place:"Rue du Parc",sector:"Nord",by:3,note:"",action:7});
+  out.push({id:out.length+1,type:"Événement public",lat:48.8335,lng:2.3270,date:addDays(-4),n:350,place:"Place de la mairie",sector:"",by:4,note:""});
   return out;})();
 let mapLink=null, mapType="", mapSector="", mapView=null, mapPick=null, mapDeclare=false, mapDots=true, mapObj=null;
 const ageOf=x=>Math.round((d(addDays(0))-d(x.date))/864e5);
 const fadeOf=x=>{const a=ageOf(x);return a<0||a>=mapFade?0:1-a/mapFade;};
 const mapRows=()=>drops.filter(x=>(!mapType||x.type===mapType)&&(!mapSector||x.sector===mapSector)&&fadeOf(x)>0);
-const isDropType=t=>DROP_TYPES.includes(t);
+const isDropType=t=>t in DROP_OF;
 const bilanActions=()=>actions.filter(a=>isDropType(a.type)&&a.status!=="cancelled"&&a.date<=addDays(0)&&a.date>=addDays(-90)).sort((a,b)=>b.date.localeCompare(a.date));
 const actionLink=x=>{const a=x.action&&actions.find(y=>y.id===x.action);return a?`<a href="#" data-go="detail" data-p="${a.id}">${esc(a.title)}</a>`:"";};
 const canDelDrop=x=>me&&(x.by===me.id||isMod());
@@ -701,23 +705,22 @@ V.map=()=>{
   const sel=(id,list,v,all)=>`<select id="${id}">${all!=null?`<option value="">${all}</option>`:""}${list.map(o=>{const [val,l]=Array.isArray(o)?o:[o,o];return `<option value="${esc(val)}" ${String(val)===String(v)?"selected":""}>${esc(l)}</option>`;}).join("")}</select>`;
   const lk=mapLink&&actions.find(a=>a.id===mapLink);
   const dt=mapDeclare?`<form id="dropf" class="card" style="background:var(--bg)">
-      <h2 style="margin-top:0">Déclarer un tractage ou un affichage</h2>
+      <h2 style="margin-top:0">Déclarer un tractage, un affichage ou un événement public</h2>
       <p class="small ${mapPick?"muted":""}" id="pickhint" style="margin:0">${mapPick?"✓ Emplacement choisi. Touchez la carte pour le déplacer.":"<strong>Touchez la carte à l'endroit de l'action</strong>, saisissez une adresse, ou utilisez votre position."} <button type="button" class="link" data-act="geoloc">📍 Ma position</button></p>
       <div class="row" style="margin-top:8px;flex-wrap:nowrap"><input id="geoq" type="search" placeholder="Adresse : 12 rue Daguerre, Paris" autocomplete="street-address" style="flex:1;min-width:0"><button type="button" data-act="geosearch">Chercher</button></div>
       <div id="georesults"></div>
       <label>Action concernée</label><select name="action" id="dropact"><option value="">Aucune : action non prévue sur le site</option>${bilanActions().map(a=>`<option value="${a.id}" ${a.id===(lk&&lk.id)?"selected":""}>${esc(longDate(a.date)+" – "+a.title)}</option>`).join("")}</select>
-      <p class="hint">Vous pouvez déclarer après coup un tractage ou un affichage, prévu sur le site ou non.</p>
+      <p class="hint">Vous pouvez déclarer après coup un tractage, un affichage ou un événement public (rassemblement…), prévu sur le site ou non.</p>
       <div class="grid2">
-        <div><label>Type</label><select name="type" id="droptype">${DROP_TYPES.map(t=>`<option ${lk&&lk.type===t?"selected":""}>${t}</option>`).join("")}</select></div>
+        <div><label>Type</label><select name="type" id="droptype">${DROP_TYPES.map(t=>`<option ${lk&&DROP_OF[lk.type]===t?"selected":""}>${t}</option>`).join("")}</select></div>
         <div><label>Date</label><input name="date" id="dropdate" type="date" required max="${addDays(0)}" value="${lk?lk.date:addDays(0)}"></div>
-        <div><label id="dropnl">Nombre ${lk&&lk.type==="Affichage"?"d'affiches posées":"de tracts distribués"}</label><input name="n" type="number" min="1" max="100000" required inputmode="numeric" placeholder="200"></div>
+        <div><label id="dropnl">${nLabel(lk?DROP_OF[lk.type]:"Tractage")}</label><input name="n" type="number" min="1" max="100000" required inputmode="numeric" placeholder="200"></div>
         <div><label>${vc("sector")}</label><select name="sector" id="dropsec"><option value="">—</option>${SECTORS.map(s=>`<option ${s===(lk?lk.sector:sectorOf(me.school))?"selected":""}>${esc(s)}</option>`).join("")}</select></div>
       </div>
       <label>Lieu (facultatif)</label><input name="place" id="dropplace" maxlength="120" placeholder="Sortie du métro, marché…" value="${esc(lk?lk.place:"")}">
       <div class="row" style="margin-top:12px"><button class="primary" type="submit">Enregistrer</button><button type="button" data-act="dropcancel">Annuler</button></div>
-    </form>`:`<div class="row" style="margin:10px 0"><button class="primary" data-act="dropnew">Déclarer un tractage ou un affichage</button></div>`;
+    </form>`:`<div class="row" style="margin:10px 0"><button class="primary" data-act="dropnew">Déclarer une action</button></div>`;
   return `<h1>Suivi de la mobilisation</h1>
-  <p class="muted">Chaque rond représente une action ; il rétrécit et pâlit avec le temps, puis disparaît au bout de ${mapFade}${NB}jours. La couleur montre la densité de personnes touchées : rouge là où elle dépasse ${mapRed}${NB}personnes par hectare.</p>
   <div class="filters">
     <label class="small">Type${NB}: ${sel("mtype",DROP_TYPES,mapType,"Tous")}</label>
     <label class="small">${vc("sector")}${NB}: ${sel("msec",SECTORS,mapSector,"Tous")}</label>
@@ -725,7 +728,7 @@ V.map=()=>{
   </div>
   ${dt}
   <div class="mapbox"><div id="map" class="${mapDeclare?"picking":""}"></div></div>
-  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""} (sur ${mapFade}${NB}jours).</p>
+  <p class="note-past">${rows.length}${NB}déclaration${rows.length>1?"s":""} visible${rows.length>1?"s":""}${(!mapType||mapType==="Tractage")?` · ${tot("Tractage").toLocaleString("fr-FR")}${NB}tracts distribués`:""}${(!mapType||mapType==="Affichage")?` · ${tot("Affichage").toLocaleString("fr-FR")}${NB}affiches posées`:""}${(!mapType||mapType==="Événement public")?` · ${tot("Événement public").toLocaleString("fr-FR")}${NB}personnes à des événements publics`:""} (sur ${mapFade}${NB}jours).</p>
   <h2>Dernières déclarations</h2>
   ${recent.length?`<table class="stack"><tr class="thead"><th>Date</th><th>Type</th><th>Nombre</th><th>Lieu</th><th>Par</th><th></th></tr>${recent.map(x=>`<tr><td data-label="Date">${esc(longDate(x.date))}</td><td data-label="Type">${typeEmoji(x.type)} ${esc(x.type)}</td><td data-label="Nombre">${x.n.toLocaleString("fr-FR")}${NB}${unitOf(x.type)[x.n>1?1:0].split(" ")[0]}</td><td data-label="Lieu"><a href="#" data-act="dropzoom" data-d="${x.id}">${esc(x.place||"Voir sur la carte")}</a> ${secTag(x.sector)}${x.action?`<div class="small muted">Action${NB}: ${actionLink(x)}</div>`:""}</td><td data-label="Par">${esc((userById(x.by)||{}).name||"")}</td><td>${canDelDrop(x)?`<button class="link small" data-act="dropdel" data-d="${x.id}">Supprimer</button>`:""}</td></tr>`).join("")}</table>`:`<p class="muted">Aucune déclaration ne correspond à ces filtres.</p>`}
   <p class="small muted">Carte${NB}: © contributeurs OpenStreetMap. Recherche d'adresse${NB}: Géoplateforme (IGN), base adresse nationale. Une affiche compte pour ${mapAff}${NB}personnes touchées.${isAdmin()?` <a href="#" data-go="settings">Régler la carte</a>`:""}</p>`;
@@ -776,17 +779,17 @@ function initMap(){
   map.on("moveend resize",redraw);map.on("zoomstart",()=>{cv.style.visibility="hidden";});
   map.on("moveend",()=>{mapView={c:map.getCenter(),z:map.getZoom()};});
   redraw();
-  if(mapDots) mapRows().forEach(x=>{const col=x.type==="Affichage"?"#1f5f8b":"#b3361f",u=unitOf(x.type);
+  if(mapDots) mapRows().forEach(x=>{const col=x.type==="Affichage"?"#1f5f8b":x.type==="Événement public"?"#2f6b3a":"#b3361f",u=unitOf(x.type);
     L.circleMarker([x.lat,x.lng],{radius:4,weight:1,color:"#fff",fillColor:col,fillOpacity:.35+.65*fadeOf(x)}).addTo(map)
-      .bindPopup(`<strong>${typeEmoji(x.type)} ${esc(x.type)}</strong><br>${esc(longDate(x.date))}${ageOf(x)?` (il y a ${ageOf(x)}${NB}j)`:" (aujourd'hui)"}<br>${x.n.toLocaleString("fr-FR")}${NB}${x.n>1?u[1]:u[0]+(x.type==="Affichage"?" posée":" distribué")}${x.place?"<br>📍 "+esc(x.place):""}${x.action?"<br>Action : "+actionLink(x):""}<br><span class="muted">Par ${esc((userById(x.by)||{}).name||"")}</span>${canDelDrop(x)?`<br><button class="link small" data-act="dropdel" data-d="${x.id}" style="padding:2px 0">Supprimer</button>`:""}`);});
+      .bindPopup(`<strong>${typeEmoji(x.type)} ${esc(x.type)}</strong><br>${esc(longDate(x.date))}${ageOf(x)?` (il y a ${ageOf(x)}${NB}j)`:" (aujourd'hui)"}<br>${x.n.toLocaleString("fr-FR")}${NB}${x.n>1?u[1]:u[0]+(x.type==="Affichage"?" posée":x.type==="Événement public"?" présente":" distribué")}${x.place?"<br>📍 "+esc(x.place):""}${x.action?"<br>Action : "+actionLink(x):""}<br><span class="muted">Par ${esc((userById(x.by)||{}).name||"")}</span>${canDelDrop(x)?`<br><button class="link small" data-act="dropdel" data-d="${x.id}" style="padding:2px 0">Supprimer</button>`:""}`);});
   let pin=null;
   const setPick=ll=>{mapPick={lat:ll.lat,lng:ll.lng};if(pin)pin.setLatLng(ll);else pin=L.marker(ll).addTo(map);const h=document.getElementById("pickhint");if(h){h.classList.add("muted");h.firstChild.textContent="✓ Emplacement choisi. Touchez la carte pour le déplacer. ";}};
   if(mapDeclare){if(mapPick)setPick(mapPick);map.on("click",e=>setPick(e.latlng));initMap.setPick=ll=>{setPick(ll);map.setView(ll,Math.max(map.getZoom(),16),{animate:false});};}
   const ty=document.getElementById("droptype"),nl=document.getElementById("dropnl");
-  if(ty&&nl) ty.onchange=()=>{nl.textContent="Nombre "+(ty.value==="Affichage"?"d'affiches posées":"de tracts distribués");};
+  if(ty&&nl) ty.onchange=()=>{nl.textContent=nLabel(ty.value);};
   const da=document.getElementById("dropact");
   if(da) da.onchange=()=>{const a=actions.find(y=>y.id===Number(da.value));if(!a)return;
-    ty.value=a.type;ty.onchange();document.getElementById("dropdate").value=a.date;document.getElementById("dropplace").value=a.place;
+    ty.value=DROP_OF[a.type];ty.onchange();document.getElementById("dropdate").value=a.date;document.getElementById("dropplace").value=a.place;
     if(a.sector)document.getElementById("dropsec").value=a.sector;};
   const gq=document.getElementById("geoq"); if(gq) gq.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();geoSearch();}};
   const f=document.getElementById("dropf");
