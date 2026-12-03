@@ -835,7 +835,7 @@ function endOf(a){const x=d(a.date);let h=20,m=0;
 function bilanReminders(){const now=new Date();
   actions.forEach(a=>{if(a.bilanMailed||a.status==="cancelled"||!isDropType(a.type))return;const e=endOf(a);
     if(e>now||now-e>7*864e5||drops.some(x=>x.action===a.id))return;a.bilanMailed=true;const u=userById(a.by);if(!u||!u.notif.rappel)return;
-    sendMail(u,"Bilan à déclarer : "+a.title,"Bonjour "+u.name+",\n\nVotre action est terminée. Combien de personnes avez-vous touchées ? Déclarez-le sur la carte de suivi de la mobilisation :\n"+SITE+"/carte?action="+refOf(a)+"\n\n"+resume(a));});}
+    sendMail(u,"Bilan à déclarer : "+a.title,"Bonjour "+u.name+",\n\nVotre action est terminée. Combien de personnes avez-vous touchées ? Déclarez-le sur la carte de suivi de la mobilisation :\n"+SITE+"/index.php?p=carte&action="+refOf(a)+"\n\n"+resume(a));});}
 function render(){
   if(me) bilanReminders();
   if(!me){ if(!["privacy","otp","login"].includes(view)) view="login"; }
