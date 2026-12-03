@@ -206,6 +206,7 @@ let actions=[
   {id:7,by:3,name:"Julien M.",phone:"06 00 00 00 03",consent:false,type:"Affichage",title:"Affichage dans les commerces du quartier Nord",place:"Rue du Parc",sector:"Nord",date:addDays(-6),start:"18:00",end:"19:30",needed:3,desc:"",status:"open"},
   {id:8,by:4,name:"Sofia L.",phone:"",consent:false,type:"Rassemblement",title:"Rassemblement devant le rectorat",place:"Parvis du rectorat",sector:"",date:addDays(-10),start:"12:00",end:"",needed:null,desc:"",status:"cancelled",cancelMsg:"Remplacé par une délégation reçue en audience."}
 ];
+actions.push({id:9,by:2,name:"Nadia B.",phone:"06 00 00 00 02",consent:true,type:"Tractage",title:"Tractage au marché du boulevard",place:"Marché du boulevard",sector:"Nord",date:addDays(-1),start:"09:00",end:"11:00",needed:3,desc:"",status:"open"});
 let avail=[{a:1,u:3,c:"Je peux apporter 50 tracts de plus."},{a:1,u:5},{a:2,u:4},{a:3,u:3},{a:3,u:4},{a:3,u:5},{a:5,u:4},{a:6,u:1},{a:6,u:3},{a:6,u:5},{a:7,u:3},{a:7,u:4}];
 let mails=[];
 
@@ -440,7 +441,7 @@ V.detail=()=>{
     ${a.desc?`<p>${esc(a.desc)}</p>`:""}
     ${past?`<div class="note-past">Cette action ${cancelled?"était prévue":"a eu lieu"} le ${esc(longDate(a.date))}. Les inscriptions sont closes.</div>`:""}
     ${cancelled&&a.cancelMsg?`<div class="alert">Message du responsable&nbsp;: ${esc(a.cancelMsg)}</div>`:""}
-    ${!cancelled&&isDropType(a.type)&&a.date<=addDays(0)?(()=>{const ds=drops.filter(x=>x.action===a.id),n=ds.reduce((t,x)=>t+x.n,0),u=unitOf(DROP_OF[a.type]);
+    ${!cancelled&&isDropType(a.type)&&a.date<=addDays(0)?(()=>{const ds=drops.filter(x=>x.action===a.id),n=ds.reduce((t,x)=>t+x.n,0),u=unitOf(dropOf(a.type));
       return `<h2>Bilan sur la carte</h2><p>${ds.length?`${n.toLocaleString("fr-FR")}${NB}${n>1?u[1]:u[0]} déclaré${n>1?"s":""} (${ds.length}${NB}point${ds.length>1?"s":""}). <a href="#" data-act="dropzoom" data-d="${ds[0].id}">Voir sur la carte</a>`:`<span class="muted">Pas encore de bilan déclaré.</span>`}</p>
       <div class="row"><button ${ds.length?"":`class="primary"`} data-act="dropfor" data-a="${a.id}">${ds.length?"Ajouter un point":"Déclarer le bilan sur la carte"}</button></div>`;})():""}
     <h2>Responsable</h2>
@@ -671,7 +672,8 @@ const weightOf=x=>peopleOf(x)*fadeOf(x);
 const radiusOf=x=>{const w=weightOf(x);return mapRoot?mapR100*Math.pow(w/100,1/mapRoot):mapR100*Math.max(.15,1+.5*Math.log10(Math.max(w,1e-3)/100));}; // en mètres
 const DROP_TYPES=["Tractage","Affichage","Événement public"];
 // Actions du site dont on peut déclarer le bilan sur la carte, et type de déclaration correspondant.
-const DROP_OF={"Tractage":"Tractage","Affichage":"Affichage","Rassemblement":"Événement public"};
+const dropOf=t=>{t=(t||"").toLowerCase();if(t.includes("tract"))return "Tractage";if(t.includes("affich"))return "Affichage";
+  return ["rassembl","manif","réunion publique","événement","pique-nique"].some(k=>t.includes(k))?"Événement public":null;};
 const unitOf=t=>t==="Affichage"?["affiche","affiches posées"]:t==="Événement public"?["personne","personnes présentes"]:["tract","tracts distribués"];
 const nLabel=t=>"Nombre "+(t==="Affichage"?"d'affiches posées":t==="Événement public"?"de personnes présentes":"de tracts distribués");
 const peopleOf=x=>x.type==="Affichage"?x.n*mapAff:x.n;
@@ -696,7 +698,7 @@ let mapLink=null, mapType="", mapSector="", mapView=null, mapPick=null, mapDecla
 const ageOf=x=>Math.round((d(addDays(0))-d(x.date))/864e5);
 const fadeOf=x=>{const a=ageOf(x);return a<0||a>=mapFade?0:1-a/mapFade;};
 const mapRows=()=>drops.filter(x=>(!mapType||x.type===mapType)&&(!mapSector||x.sector===mapSector)&&fadeOf(x)>0);
-const isDropType=t=>t in DROP_OF;
+const isDropType=t=>!!dropOf(t);
 const bilanActions=()=>actions.filter(a=>isDropType(a.type)&&a.status!=="cancelled"&&a.date<=addDays(0)&&a.date>=addDays(-90)).sort((a,b)=>b.date.localeCompare(a.date));
 const actionLink=x=>{const a=x.action&&actions.find(y=>y.id===x.action);return a?`<a href="#" data-go="detail" data-p="${a.id}">${esc(a.title)}</a>`:"";};
 const canDelDrop=x=>me&&(x.by===me.id||isMod());
@@ -712,9 +714,9 @@ V.map=()=>{
       <label>Action concernée</label><select name="action" id="dropact"><option value="">Aucune : action non prévue sur le site</option>${bilanActions().map(a=>`<option value="${a.id}" ${a.id===(lk&&lk.id)?"selected":""}>${esc(longDate(a.date)+" – "+a.title)}</option>`).join("")}</select>
       <p class="hint">Vous pouvez déclarer après coup un tractage, un affichage ou un événement public (rassemblement…), prévu sur le site ou non.</p>
       <div class="grid2">
-        <div><label>Type</label><select name="type" id="droptype">${DROP_TYPES.map(t=>`<option ${lk&&DROP_OF[lk.type]===t?"selected":""}>${t}</option>`).join("")}</select></div>
+        <div><label>Type</label><select name="type" id="droptype">${DROP_TYPES.map(t=>`<option ${lk&&dropOf(lk.type)===t?"selected":""}>${t}</option>`).join("")}</select></div>
         <div><label>Date</label><input name="date" id="dropdate" type="date" required max="${addDays(0)}" value="${lk?lk.date:addDays(0)}"></div>
-        <div><label id="dropnl">${nLabel(lk?DROP_OF[lk.type]:"Tractage")}</label><input name="n" type="number" min="1" max="100000" required inputmode="numeric" placeholder="200"></div>
+        <div><label id="dropnl">${nLabel(lk?dropOf(lk.type):"Tractage")}</label><input name="n" type="number" min="1" max="100000" required inputmode="numeric" placeholder="200"></div>
         <div><label>${vc("sector")}</label><select name="sector" id="dropsec"><option value="">—</option>${SECTORS.map(s=>`<option ${s===(lk?lk.sector:sectorOf(me.school))?"selected":""}>${esc(s)}</option>`).join("")}</select></div>
       </div>
       <label>Lieu (facultatif)</label><input name="place" id="dropplace" maxlength="120" placeholder="Sortie du métro, marché…" value="${esc(lk?lk.place:"")}">
@@ -789,7 +791,7 @@ function initMap(){
   if(ty&&nl) ty.onchange=()=>{nl.textContent=nLabel(ty.value);};
   const da=document.getElementById("dropact");
   if(da) da.onchange=()=>{const a=actions.find(y=>y.id===Number(da.value));if(!a)return;
-    ty.value=DROP_OF[a.type];ty.onchange();document.getElementById("dropdate").value=a.date;document.getElementById("dropplace").value=a.place;
+    ty.value=dropOf(a.type);ty.onchange();document.getElementById("dropdate").value=a.date;document.getElementById("dropplace").value=a.place;
     if(a.sector)document.getElementById("dropsec").value=a.sector;};
   const gq=document.getElementById("geoq"); if(gq) gq.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();geoSearch();}};
   const f=document.getElementById("dropf");
@@ -825,7 +827,17 @@ function stackTables(root) {
 }
 
 // ---------- rendu ----------
+// Rappel « Bilan à déclarer » : à la fin d'une action de tractage, d'affichage ou d'événement public (heure de fin, sinon
+// début + 2 h, sinon 20 h), son responsable reçoit une seule fois cet e-mail si aucun bilan n'est déclaré et s'il garde les rappels.
+function endOf(a){const x=d(a.date);let h=20,m=0;
+  if(a.end){[h,m]=a.end.split(":").map(Number);}else if(a.start){[h,m]=a.start.split(":").map(Number);h+=2;}
+  x.setHours(h,m,0,0);return x;}
+function bilanReminders(){const now=new Date();
+  actions.forEach(a=>{if(a.bilanMailed||a.status==="cancelled"||!isDropType(a.type))return;const e=endOf(a);
+    if(e>now||now-e>7*864e5||drops.some(x=>x.action===a.id))return;a.bilanMailed=true;const u=userById(a.by);if(!u||!u.notif.rappel)return;
+    sendMail(u,"Bilan à déclarer : "+a.title,"Bonjour "+u.name+",\n\nVotre action est terminée. Combien de personnes avez-vous touchées ? Déclarez-le sur la carte de suivi de la mobilisation :\n"+SITE+"/carte?action="+refOf(a)+"\n\n"+resume(a));});}
 function render(){
+  if(me) bilanReminders();
   if(!me){ if(!["privacy","otp","login"].includes(view)) view="login"; }
   else if(me.role==="pending" && view!=="privacy") view="pending";
   if(view==="admin" && !isMod()) view="list";
